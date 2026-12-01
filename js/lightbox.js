@@ -13,7 +13,7 @@
   var st = document.createElement('style'); st.textContent = css; document.head.appendChild(st);
   var box, im, cap, original, button, last, shownImage, shownLink, closing;
   var entry = { pdImageViewer: true };
-  var placeX = 0, placeY = 0, prevRestoration;
+  var placeX, placeY, hasPlace, prevRestoration;
   var zh = document.documentElement.lang.toLowerCase().indexOf('zh') === 0;
   function build(){
     box = document.createElement('div'); box.className = 'pd-lb'; box.hidden = true;
@@ -35,18 +35,20 @@
     cap.textContent = t; cap.style.display = t ? '' : 'none';
     original.hidden = !link;
     if (link) { original.href = link.href; original.textContent = link.dataset.lightbox; }
-    placeX = window.scrollX; placeY = window.scrollY;
+    placeX = window.scrollX; placeY = window.scrollY; hasPlace = true;
     prevRestoration = history.scrollRestoration;
     try { history.scrollRestoration = 'manual'; } catch (err) {}
     box.hidden = false; document.body.classList.add('pd-lb-open');
     button.focus({preventScroll:true});
   }
   function restorePlace(){
+    if (!hasPlace) return;
     if (typeof window.scrollTo === 'function') window.scrollTo(placeX, placeY);
     if (last && last.isConnected && last.focus) last.focus({preventScroll:true});
   }
   function restoreScrollMode(){
     try { if (prevRestoration) history.scrollRestoration = prevRestoration; } catch (err) {}
+    hasPlace = false;
   }
   function hide(){
     if (!box || box.hidden) return;
@@ -76,7 +78,7 @@
     else {
       hide();
       // Back can also scroll to a Hoot :target hash; re-apply after that.
-      if (typeof requestAnimationFrame === 'function') requestAnimationFrame(restorePlace);
+      if (hasPlace && typeof requestAnimationFrame === 'function') requestAnimationFrame(restorePlace);
     }
   });
   function eligible(img){
