@@ -167,7 +167,7 @@ if (d.readyState === 'loading') d.addEventListener('DOMContentLoaded', init); el
 <p>W_h<em> = W_c ⊙ (1 + Δ_h)，  b_h</em> = b_c + δ_h</p>
 <p>这里 ⊙ 表示按元素相乘。Δ_h 和 δ_h 都从 0 起步，训练刚开始时，所有视图用的是同一套变换。两层 P-FFN 都这样合成权重。每个视图前向时照旧只跑一次有效 FFN，不会拆成两条分支相加，也不是多专家混合。</p>
 <p>下图把整条链路画全了：左边沿用 RankMixer 的骨干，右边展示了训练时中心与偏移怎么合成有效权重，再交给每个视图各自的两层网络。</p>
-<figure class="dr-fig"><img data-fig="1" src="../../figs/fig1-v18.png" alt="训练时，一份共享中心和每个视图自己的偏移先合成有效权重 W_h、b_h，再交给该视图自己的两层 P-FFN。部署前这些有效权重会被折成普通的独立 P-FFN。" loading="lazy" decoding="async"><figcaption>训练时，一份共享中心和每个视图自己的偏移先合成有效权重 W_h<em>、b_h</em>，再交给该视图自己的两层 P-FFN。部署前这些有效权重会被折成普通的独立 P-FFN。</figcaption></figure>
+<figure class="dr-fig"><img data-fig="1" src="../../figs/2026-12-02/personalization/2611.40710/fig1-v18.png" alt="训练时，一份共享中心和每个视图自己的偏移先合成有效权重 W_h、b_h，再交给该视图自己的两层 P-FFN。部署前这些有效权重会被折成普通的独立 P-FFN。" loading="lazy" decoding="async"><figcaption>训练时，一份共享中心和每个视图自己的偏移先合成有效权重 W_h<em>、b_h</em>，再交给该视图自己的两层 P-FFN。部署前这些有效权重会被折成普通的独立 P-FFN。</figcaption></figure>
 <p>为什么不挑更简单的两头，前面已有答案：全共享会伤准确率，全独立又缺显式协调。参数形式上最接近它的是 STAR（多域推荐里按域调制共享主体的方法），它靠域相关的乘性因子去调一份共享主体，前提是有域指示；这里没有域指示，面对的只是同一条输入切出的多个并存子空间视图。跟 LoRA 也不同——LoRA 冻住底模只学低秩更新，这里的中心和全形状偏移是从头一起训的。</p>
 <p>耦合直接写在梯度上。设 G_h 是损失对第 h 个视图有效权重的梯度，中心收到的是各视图贡献的加总，每个偏移拿到的则是本视图梯度按元素乘上中心。偏移并不会自动等于「扣掉共同方向之后的残差」。</p>
 <p>为了看清这套参数化本身的行为，论文用普通 SGD 展开了一步有效权重更新。实验里实际用的是 Adagrad，下面的式子只刻画局部更新几何，不是 Adagrad 的轨迹，也不证明收敛一定更好。零偏移、忽略二阶小项后，第 h 个视图的有效更新近似为</p>
@@ -187,11 +187,11 @@ if (d.readyState === 'loading') d.addEventListener('DOMContentLoaded', init); el
 <p><strong>训练时可以把 P-FFN 耦合起来，上线仍沿用原来的独立 P-FFN 图；这套改法在三个数据集上同时改善了 AUC 和 LogLoss，但在 Taobao-UB 上两项都回退。</strong></p>
 <p>论文还单独在工业音乐上给 CC-RankMixer 扫了一组 token 数和宽度。宽度固定 256 时，三条记录是 (4, 256)、(8, 256)、(16, 256)，AUC 从 0.700777 升到 0.744190、0.747555；T=16 时再试 D=384 和 D=768，五条里最好的是 (16, 768)，AUC 为 0.776716。这说明在这组记录里加 token、加宽都对应更高的 AUC，但训练步数不完全相同，而且和上表不在同一数据窗口或预处理上，因此 0.776716 不能当成对 0.7245 的再提升，也不构成一条受控的缩放律。</p>
 <p>训练损失和二元指标也不是一回事。默认 (16, 768) 下，CC-RankMixer 的训练损失在 Taobao-UB 上更低，在另外三个数据集上反而更高，跟 AUC、LogLoss 的优劣方向正好相反。下图是数字化后的训练损失与验证 AUC 轨迹，坐标是近似的，端点也不替代前表数字。曲线里能看出来：显示的训练损失往往更高，但验证 AUC 在后期大部分时间同样更高。更好的二元指标，未必和更低的记录损失一起出现。</p>
-<figure class="dr-fig"><img data-fig="1" src="../../figs/training_validation_curves.png" alt="数字化后的训练损失和验证 AUC 轨迹。CC-RankMixer 的训练损失往往更高，验证 AUC 在后期大部分时间也更高；坐标近似，端点不替代表内摘要。" loading="lazy" decoding="async"><figcaption>数字化后的训练损失和验证 AUC 轨迹。CC-RankMixer 的训练损失往往更高，验证 AUC 在后期大部分时间也更高；坐标近似，端点不替代表内摘要。</figcaption></figure>
+<figure class="dr-fig"><img data-fig="1" src="../../figs/2026-12-02/personalization/2611.40710/training_validation_curves.png" alt="数字化后的训练损失和验证 AUC 轨迹。CC-RankMixer 的训练损失往往更高，验证 AUC 在后期大部分时间也更高；坐标近似，端点不替代表内摘要。" loading="lazy" decoding="async"><figcaption>数字化后的训练损失和验证 AUC 轨迹。CC-RankMixer 的训练损失往往更高，验证 AUC 在后期大部分时间也更高；坐标近似，端点不替代表内摘要。</figcaption></figure>
 <h2 id="s5">表征更接近，报告的梯度余弦也更齐</h2>
 <p>论文还用 5,000 条样本量了 T=16 个隐视图表征之间的成对线性 CKA（centered kernel alignment，一种表征相似度）。非对角均值从 RankMixer 的 0.3017 升到 0.3937，相对高出 30.49%；最小成对相似度从 0.052 升到 0.168。两种模型里依然能看到簇。CKA 更高只说明共同的表征结构变多了，单凭这点并不能证明这些视图在预测上是互补的。</p>
 <p>另一组诊断统计是跨视图梯度余弦：均值大约从 0 升到 0.12，负余弦的视图对比例从 48% 降到 0%。坐标约定和不确定区间都没有给出，这些数字也不应直接等同于前面 SGD 分析里的有效权重更新。</p>
-<figure class="dr-fig"><img data-fig="1" src="../../figs/gradient_alignment.png" alt="报告的跨视图梯度余弦统计：均值约 0 对 0.12，负余弦视图对比例 48% 对 0%。坐标约定和区间未给出，不能当成对排序精度的因果证明。" loading="lazy" decoding="async"><figcaption>报告的跨视图梯度余弦统计：均值约 0 对 0.12，负余弦视图对比例 48% 对 0%。坐标约定和区间未给出，不能当成对排序精度的因果证明。</figcaption></figure>
+<figure class="dr-fig"><img data-fig="1" src="../../figs/2026-12-02/personalization/2611.40710/gradient_alignment.png" alt="报告的跨视图梯度余弦统计：均值约 0 对 0.12，负余弦视图对比例 48% 对 0%。坐标约定和区间未给出，不能当成对排序精度的因果证明。" loading="lazy" decoding="async"><figcaption>报告的跨视图梯度余弦统计：均值约 0 对 0.12，负余弦视图对比例 48% 对 0%。坐标约定和区间未给出，不能当成对排序精度的因果证明。</figcaption></figure>
 <p>这些诊断现象和「共享中心把学习拉齐了」能对上，但论文自己写明，它们并不建立对排序精度的因果效应。头怎么接、共享初始化、优化器本身，也都还可能是替代解释，得靠对照实验验证。</p>
 <h2 id="s6">线上五日走到了业务的 p 值门槛</h2>
 <p>在 You May Like 音乐推荐场景里，论文做了一次按用户分群的正式线上对照：对照组是 RankMixer，实验组是 CC-RankMixer，两边都用 (16, 768)，和离线主对比的默认骨干一致。五日累计的用户级结果说明，单次播放时长从 166.49 秒升到 172.88 秒，提升 3.83%，双侧 p=0.1169；人均时长从 1437.69 秒升到 1544.17 秒，提升 7.41%，p=0.1575。</p>

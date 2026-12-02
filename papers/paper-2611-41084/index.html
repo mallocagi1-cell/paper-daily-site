@@ -158,7 +158,7 @@ if (d.readyState === 'loading') d.addEventListener('DOMContentLoaded', init); el
       <p>一位露营爱好者刚看过一台带螺纹燃料接口的炉子，接着又翻了可叠放的野营锅。如果只看商品描述在目录里离得近不近，下一件「相近」的商品很可能是另一台炉子；可真要让炉子用起来，更缺的往往是一罐接口对得上的燃料。</p>
 <p>这个例子是论文开头的示意，不是哪次实测的用户路径，却把一个具体问题摊开了：描述相近的商品会共享 Semantic ID（SID）的前几位，哪怕用户接下来要找的是互补品。推荐模型既看得到用户历史走过的 SID，也看得到炉子描述里写明的接口；轮到它做决定时，要选的是在当前仍合法的后继里，往哪棵子树走。</p>
 <p>生成式推荐按符号逐位预测 SID 来检索商品。每定下一个符号，剩下的可选商品范围就收窄一圈。走到同一条前缀的用户，看到的目录合法后继完全相同，差别只在各自的历史偏向哪棵子树。观测到的下一件商品只给出一整条路径，排序信号只出现在存在多个竞争后继的分叉点上。Jev-GR 要做的，就是在这些分叉处结合历史 SID 和对应商品描述，给所有合法后继排序。</p>
-<figure class="dr-fig"><img data-fig="1" src="../../figs/Jev-GR-introduction.png" alt="看过露营炉和餐具之后，内容上更近的是另一台炉子，能让炉子用起来的是匹配接口的燃料罐。下图里的 SID 编号是示意。" loading="lazy" decoding="async"><figcaption>看过露营炉和餐具之后，内容上更近的是另一台炉子，能让炉子用起来的是匹配接口的燃料罐。下图里的 SID 编号是示意。</figcaption></figure>
+<figure class="dr-fig"><img data-fig="1" src="../../figs/2026-12-02/generative/2611.41084/Jev-GR-introduction.png" alt="看过露营炉和餐具之后，内容上更近的是另一台炉子，能让炉子用起来的是匹配接口的燃料罐。下图里的 SID 编号是示意。" loading="lazy" decoding="async"><figcaption>看过露营炉和餐具之后，内容上更近的是另一台炉子，能让炉子用起来的是匹配接口的燃料罐。下图里的 SID 编号是示意。</figcaption></figure>
 <h2 id="s1">同一前缀下，目录给出的选项对每个人都一样</h2>
 <p>每个商品会先被编成一条固定长度的符号路径。Jev-GR 用冻结的 Qwen3.5-2B 把商品文本编成 embedding，再按残差 k-means（RQ-KMeans）逐层量化成质心编号，默认三层、每层 128 个质心。如果多件商品撞上了同一串编号，就按商品 ID 顺序在末尾补一个区分身份的后缀。这套映射在训练推荐模型之前就已经固定。图里示意的炉子是 7-12-4-0，餐具是 31-6-11-0，预测出的燃料罐是 52-8-3-0，这些编号都只作举例，并非实验结果。</p>
 <p>顺着一条已生成的前缀往下走，下一步还能接哪些符号，完全取决于目录里仍共享这条前缀的商品——所有走到这一步的用户，面对的合法后继都是同一组。挑中哪个符号，检索就钻进哪棵子树。要是某条前缀底下只剩一个合法后继，全部概率都会归到它头上，不管哪个用户走到这里，都只有这一条路可走。</p>
@@ -172,9 +172,9 @@ if (d.readyState === 'loading') d.addEventListener('DOMContentLoaded', init); el
 <p>Jev-GR 借用的 OpenJev 原本是个决策模型：把调用方给的每个候选项拼在上下文后面，从候选各自的状态里读出一个标量分，再用交叉熵和 Brier 项拟合候选分布。Jev-GR 沿用了冻结的 Qwen 骨干，LoRA adapter 从 OpenJev-2B 的 checkpoint 初始化，但省去了给每个后继单独拼接后缀的做法——它先把用户历史和当前前缀编码成一个共享状态，再按深度分别投影，只在合法后继上做 softmax。</p>
 <p>读入的 prompt 按时间顺序先列出最近最多 20 条历史的 SID，再按同样顺序附上这些商品的描述。SID 记下了用户走过的目录路径，描述则能留住跨几次浏览依然有用的细节，比如炉子的螺纹接口。前缀为空时，共享状态取 start-of-item token 的隐状态；之后每追加一个 SID 符号，就拿这个最新 token 的状态去给下一层打分。同一深度的所有前缀共用一套投影参数：前缀一边更新骨干状态，一边决定了这套投影里哪些行会送进 softmax。</p>
 <p>把开头的露营示意填进模板，中间生成的文本大概长这样：先从旧到新列出历史 SID，比如 7-12-4-0 和 31-6-11-0；再按同样顺序列出对应商品，比如「Camping stove，Threaded fuel connector」和「Cookware，Nesting camp pots」；最后一行要求生成下一件商品的 SID。模型从起始 token 出发，每一步只在合法后继里挑下一个符号。上图模板里可以看到思考块的占位，论文正文没有讨论它，也没有把它写成已验证的推理机制。这里的编号和商品名，是把开头的露营示意填进模板后的构造例子，不是论文给出的一条实测训练样本。</p>
-<figure class="dr-fig"><img data-fig="1" src="../../figs/prompt-template.png" alt="Prompt 按时间顺序先列历史 SID，再列同一批商品的标题和描述，然后从起始 token 开始解码下一个 SID。" loading="lazy" decoding="async"><figcaption>Prompt 按时间顺序先列历史 SID，再列同一批商品的标题和描述，然后从起始 token 开始解码下一个 SID。</figcaption></figure>
+<figure class="dr-fig"><img data-fig="1" src="../../figs/2026-12-02/generative/2611.41084/prompt-template.png" alt="Prompt 按时间顺序先列历史 SID，再列同一批商品的标题和描述，然后从起始 token 开始解码下一个 SID。" loading="lazy" decoding="async"><figcaption>Prompt 按时间顺序先列历史 SID，再列同一批商品的标题和描述，然后从起始 token 开始解码下一个 SID。</figcaption></figure>
 <p>对于同一前缀下的两个合法后继 a 和 b，它们的对数概率差由共享状态以及这两个符号各自的投影向量、偏置共同决定。所以哪怕两个用户面对的是同一对后继，只要各自的共享状态让这个差值变了号，两者的先后顺序就会倒过来。至于被选中的符号，要等它拼成下一步的前缀之后，才会进入骨干。</p>
-<figure class="dr-fig"><img data-fig="1" src="../../figs/framework.png" alt="每一步用历史和当前前缀得到一个共享状态，按深度投影只在目录合法后继上打分；训练时唯一后继位置的局部损失为 0，检索时累加沿路的对数概率。" loading="lazy" decoding="async"><figcaption>每一步用历史和当前前缀得到一个共享状态，按深度投影只在目录合法后继上打分；训练时唯一后继位置的局部损失为 0，检索时累加沿路的对数概率。</figcaption></figure>
+<figure class="dr-fig"><img data-fig="1" src="../../figs/2026-12-02/generative/2611.41084/framework.png" alt="每一步用历史和当前前缀得到一个共享状态，按深度投影只在目录合法后继上打分；训练时唯一后继位置的局部损失为 0，检索时累加沿路的对数概率。" loading="lazy" decoding="async"><figcaption>每一步用历史和当前前缀得到一个共享状态，按深度投影只在目录合法后继上打分；训练时唯一后继位置的局部损失为 0，检索时累加沿路的对数概率。</figcaption></figure>
 <p>推理时从空前缀起步，对数分数从 0 记起，每扩展一个符号就加上这一步的 log P，整条路径跑完的总分就是这件商品的得分。计算时先在全部目录后继上算出局部概率，再滤掉整棵子树里已经没有未见商品的分支，合格扩展则保留原先的分数。当前 beam 里所有父节点放在一起比，最多留下 w 条累积分数最高、还能走到未见商品的前缀。测试时取 w=20；验证挑 checkpoint 看的是验证集 NDCG@10，beam 宽度设为 10。</p>
 <p>训练时骨干本身冻结，只更新 LoRA adapter、SID 的输入 embedding 和各层投影。在起始 token 后接上目标路径的真前缀，做一次因果前向，就能拿到全部 teacher-forced 状态。</p>
 <h2 id="s4">两个 Amazon 品类上的全目录结果</h2>
