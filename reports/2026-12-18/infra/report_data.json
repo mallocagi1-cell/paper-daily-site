@@ -1,0 +1,851 @@
+{
+  "date": "2026-12-18",
+  "track": "infra",
+  "scenario": "今天的基础设施赛道入选十篇，重点是长上下文服务、投机解码和资源调度。RetroInferV2 用二阶估计改进稀疏注意力，同时提升精度和吞吐；上下文并行下的 KV 分片减少了重复保存的缓存。解码副本调度 EvoDP 同时考虑前缀复用和显存容量，模型级联服务 Cascadia 把部署和路由放在一起优化。投机解码方面，DSpruce 只修正少量候选的分数，Ocyroe 让草稿概率保持校准。其余几篇包括压缩 KV cache 的变换编码、本地与远程混合推理的路由器、Elasticsearch Serverless 的原地自动分片，以及多 LoRA 服务评测中 vLLM 基线配置和版本的影响。",
+  "scenario_status": "done",
+  "stats": {
+    "papers_scored": 114,
+    "papers_selected": 10,
+    "score_min": 4.2,
+    "score_max": 4.65
+  },
+  "papers": [
+    {
+      "id": "arxiv:2612.25912",
+      "title": "RetroInferV2: A Faster and More Accurate Sparse Attention Engine via Second-Order Estimation and GPU-Centric Fused Execution",
+      "authors": "Yaoqi Chen, Baotong Lu, Qianxi Zhang, Qi Chen",
+      "abstract": "Long-context LLM inference is increasingly bottlenecked by key--value (KV) cache capacity and memory bandwidth, making sparse attention a promising approach for scalable execution. RetroInfer addresses this challenge with a training-free, cluster-based sparse attention engine designed to maximize decoding throughput. It retrieves important KVs by vector search and estimates attention scores for the remaining clusters using their centroids to handle dynamic sparsity. Meanwhile, it offloads the KV cache to CPU memory to reduce GPU memory pressure and employs CPU-managed LRU caching to minimize PCIe traffic. Its effectiveness relies on accurate attention estimation and careful system-level optimization. Building on it, we present RetroInferV2, which further improves accuracy and efficiency through algorithmic and systematic innovations. First, we introduce second-order estimation, which analyzes the residual errors of the original first-order estimation through Taylor expansion and applies a second-order correction using diagonal cluster variance, without fetching additional tokens. On the system side, we introduce GPU-centric fused execution, featuring a parallel GPU-side CLOCK kernel that accelerates cache management by up to 7.3x and enables full-path CUDA Graph capture, as well as a fused sparse attention kernel that reduces redundant HBM access and cuts attention latency by up to 81.7%. Experiments show that RetroInferV2 narrows the accuracy gap to full attention by over 30% on RULER and 80% on LongBench, while delivering up to 67% higher peak throughput than the original RetroInfer. The code is available at https://github.com/microsoft/RetrievalAttention.",
+      "url": "https://arxiv.org/abs/2612.25912",
+      "source": "arxiv",
+      "published": "2026-12-17",
+      "discovered_at": "2026-12-17",
+      "source_type": "paper",
+      "source_detail": "",
+      "track_hints": [],
+      "retrieval_meta": {
+        "category": "cs.DC",
+        "categories": [
+          "cs.DC"
+        ],
+        "fetch_method": "arxiv_oai",
+        "announced": "2026-12-17",
+        "created": "2026-12-17"
+      },
+      "scores": {
+        "business_relevance": 5,
+        "technical_novelty": 4,
+        "practicality": 5,
+        "evidence_quality": 4,
+        "timeliness": 5
+      },
+      "total_score": 4.65,
+      "track_fit": "core",
+      "preference_bonus": 0.1,
+      "adjusted_score": 4.75,
+      "age_days": 1,
+      "eligible": true,
+      "company": [
+        "Microsoft",
+        "USTC"
+      ],
+      "rank": 1,
+      "summary": "长上下文大模型推理越来越受 KV cache 容量和显存带宽限制，稀疏注意力可降低开销。微软的 RetroInfer 是一个无需训练、基于聚类的稀疏注意力引擎，它用向量检索找出重要的 KV，并用聚类中心估计其余聚类的注意力分数。RetroInferV2 在此基础上加入二阶估计：通过泰勒展开分析原有一阶估计的残差误差，用聚类的对角方差做二阶修正，不需要额外读取 token。系统侧引入以 GPU 为中心的融合执行，其中 GPU 上并行的缓存管理 kernel 最高加速 7.3 倍，融合的稀疏注意力 kernel 最高把注意力延迟降低 81.7%。相比原版 RetroInfer，它与全量注意力的精度差距在 RULER 上缩小超过 30%，峰值吞吐最高提升 67%。==更准确地估计未被检索的 KV 聚类，可以同时改善稀疏注意力的精度和速度==。",
+      "key_insight": "",
+      "card_status": "done",
+      "company_logos": [
+        {
+          "name": "Microsoft",
+          "logo": "logos/microsoft.png",
+          "hue": 283
+        },
+        {
+          "name": "USTC",
+          "logo": "logos/ustc.png",
+          "hue": 325
+        }
+      ]
+    },
+    {
+      "id": "arxiv:2612.26085",
+      "title": "EvoDP: Capacity- and Prefix-Aware Decode Rank Scheduling for Disaggregated LLM Serving",
+      "authors": "Zuxi Chen, Yuhuan Zhao, Mo Zhou, Jiawei Liang, Yiting Chen, Zibo Wang, Zhibin Wang, Sheng Zhong, Chen Tian",
+      "abstract": "In prefill/decode (P/D) disaggregated LLM serving, data-parallel attention (DPA) partitions a decode instance into multiple ranks, each managing an independent, finite key-value (KV) cache. Greedy prefix affinity can exhaust memory on popular ranks and trap requests in local allocation queues, while load-only balancing sacrifices cached prefixes and re-transfers KV state. We present EvoDP, an intra-instance decode rank scheduler that delivers capacity-safe admission, high prefix reuse, and balanced multi-rank execution. EvoDP gates admission at the controller against asynchronous worker capacity, scores bounded preferred ranks by locality and multi-resource workload, and coordinates cross-rank spill with targeted queue-head protection. We evaluate EvoDP on GLM-5.3 across three prefill nodes and two decode nodes (40 H200 GPUs). On production trace replay, EvoDP cuts logical KV traffic by 45.6% and raises 4 s TTFT goodput by 3.9% over token-count balancing, while lowering TTFT p99 by 44.6% against cache-aware routing. Under decode memory pressure, EvoDP raises 4 s TTFT attainment to 92.0% (vs. 84.3% on token-count balancing and 61.5% on cache-aware routing) while reducing TTFT p99 by 44.9% and 89.8%.",
+      "url": "https://arxiv.org/abs/2612.26085",
+      "source": "arxiv",
+      "published": "2026-12-17",
+      "discovered_at": "2026-12-17",
+      "source_type": "paper",
+      "source_detail": "",
+      "track_hints": [],
+      "retrieval_meta": {
+        "category": "cs.LG",
+        "categories": [
+          "cs.DC",
+          "cs.LG"
+        ],
+        "fetch_method": "arxiv_oai",
+        "announced": "2026-12-17",
+        "created": "2026-12-17"
+      },
+      "scores": {
+        "business_relevance": 5,
+        "technical_novelty": 4,
+        "practicality": 4,
+        "evidence_quality": 5,
+        "timeliness": 5
+      },
+      "total_score": 4.5,
+      "track_fit": "core",
+      "preference_bonus": 0.1,
+      "adjusted_score": 4.6,
+      "age_days": 1,
+      "eligible": true,
+      "company": [
+        "Nanjing University"
+      ],
+      "rank": 2,
+      "summary": "在预填充与解码分离的大模型服务中，数据并行注意力会把一个解码实例分成多个并行副本，每个副本维护各自有限的 KV cache。按前缀亲和贪心分配，会让热门副本的显存耗尽，请求被卡在本地分配队列里；只按负载均衡，又会放弃已缓存的前缀，重新传输 KV 状态。EvoDP 是实例内部的解码副本调度器：控制器根据工作节点的容量做准入控制，按局部性和多资源负载为优先副本打分，并协调跨副本的溢出。用生产流量记录回放，相比按 token 数均衡，EvoDP 把逻辑 KV 流量减少 45.6%。在解码显存紧张时，首 token 延迟在 4 秒内的请求比例达到 92.0%，按 token 数均衡为 84.3%。==解码副本调度需要同时考虑缓存前缀复用和各副本的显存容量，而不是只偏向其中一边==。",
+      "key_insight": "",
+      "card_status": "done",
+      "company_logos": [
+        {
+          "name": "Nanjing University",
+          "logo": "logos/nanjing-university.png",
+          "hue": 222
+        }
+      ]
+    },
+    {
+      "id": "openreview:wkrWbrHTJQ",
+      "title": "Cascadia: An Efficient Cascade Serving System for Large Language Models",
+      "authors": "Youhe Jiang, Fangcheng Fu, Wanru Zhao, Stephan Rabanser, Jintao Zhang, Nicholas D. Lane, Binhang Yuan",
+      "abstract": "Recent advances in large language models (LLMs) have intensified the need to deliver both rapid responses and high-quality outputs. More powerful models yield better results but incur higher inference latency, whereas smaller models are faster yet less capable. Recent work proposes balancing this latency–quality trade-off using model cascades, which route simpler queries to smaller models and more complex ones to larger models. However, enabling efficient cascade serving remains challenging. Current frameworks lack effective mechanisms for handling (i) the huge and varying resource demands of different LLMs, (ii) the inherent heterogeneity of LLM workloads, and (iii) the co-optimization of system deployment and routing strategy.\n\nMotivated by these observations, we introduce Cascadia, a novel cascade serving framework designed explicitly to schedule request routing and deploy model cascades for fast, quality-preserving LLM serving. Cascadia employs a bi-level optimization method: at the deployment level, it uses a mixed-integer linear program to select resource allocations and parallelism strategies based on LLM information and workload characteristics; at the routing level, it applies a Chebyshev-guided method to iteratively co-optimize the routing strategy and the system deployment produced by the deployment level. Our extensive evaluation on diverse workload traces and different model cascades (DeepSeek and the Llama series) demonstrates that Cascadia significantly outperforms both single-model deployments and the state-of-the-art cascade serving baseline, achieving up to 4$\\times$ (2.3$\\times$ on average) tighter latency SLOs and up to 5$\\times$ (2.4$\\times$ on average) higher throughput while maintaining target answer quality.",
+      "url": "https://openreview.net/forum?id=wkrWbrHTJQ",
+      "source": "conference_papers",
+      "published": "2026-01-26",
+      "discovered_at": "2026-12-17",
+      "source_type": "paper",
+      "source_detail": "openreview:ICLR",
+      "track_hints": [],
+      "retrieval_meta": {
+        "conference_name": "ICLR",
+        "conference_year": "2026",
+        "venue": "ICLR 2026 Poster",
+        "venueid": "ICLR.cc/2026/Conference"
+      },
+      "scores": {
+        "business_relevance": 5,
+        "technical_novelty": 4,
+        "practicality": 4,
+        "evidence_quality": 5,
+        "timeliness": 5
+      },
+      "total_score": 4.5,
+      "track_fit": "core",
+      "preference_bonus": 0.1,
+      "adjusted_score": 4.6,
+      "age_days": 326,
+      "eligible": true,
+      "company": [],
+      "rank": 3,
+      "summary": "用模型级联服务大模型时，简单请求交给小模型，复杂请求交给大模型，可以在响应速度和输出质量之间折中，但不同模型的资源需求差异大、负载本身也多种多样，部署方式和路由策略还需要一起优化。Cascadia 用双层优化来解决：部署层用混合整数线性规划，根据模型信息和负载特征选择资源分配和并行策略；路由层用切比雪夫引导的方法，反复协同优化路由策略和部署层给出的系统部署。在多种负载记录 和 DeepSeek、Llama 系列级联上，相比单模型部署和先进的级联服务基线，Cascadia 最多能满足紧 4 倍的延迟服务目标，吞吐最多提升 5 倍，同时保持目标回答质量。==把级联的部署规划和请求路由放在一起优化，比分别决定更能兼顾延迟和吞吐==。",
+      "key_insight": "",
+      "card_status": "done",
+      "venue": {
+        "name": "ICLR",
+        "year": 2026,
+        "track": "",
+        "label": "ICLR 2026",
+        "url": "https://openreview.net/forum?id=wkrWbrHTJQ",
+        "source": "openreview_venue",
+        "evidence": "OpenReview: ICLR 2026 Poster (venueid ICLR.cc/2026/Conference)"
+      },
+      "venue_badge": {
+        "label": "ICLR 2026",
+        "url": "https://openreview.net/forum?id=wkrWbrHTJQ",
+        "logo": "venues/iclr.svg",
+        "title": "Accepted at ICLR 2026",
+        "name": "ICLR"
+      },
+      "company_logos": []
+    },
+    {
+      "id": "openreview:aNVKROYpLB",
+      "title": "KV Cache Transform Coding for Compact Storage in LLM Inference",
+      "authors": "Konrad Staniszewski, Adrian Łańcucki",
+      "abstract": "Serving large language models (LLMs) at scale necessitates efficient key-value (KV) cache management. KV caches can be reused across conversation turns via shared-prefix prompts that are common in iterative code editing and chat. However, stale caches consume scarce GPU memory, require offloading, or force recomputation. We present KVTC, a lightweight transform coder that compresses KV caches for compact on-GPU and off-GPU storage. Drawing on classical media compression, KVTC combines PCA-based feature decorrelation, adaptive quantization, and entropy coding. It requires only a brief initial calibration and leaves model parameters unchanged. By exploiting redundancies in KV caches, KVTC achieves up to 20x compression while maintaining reasoning and long-context accuracy, and 40x or higher for specific use cases. We test KVTC with Llama 3, Mistral NeMo, and R1-Qwen 2.5 models across benchmarks\nincluding AIME25, GSM8K, LiveCodeBench, LongBench, MATH-500, MMLU, Qasper and RULER.\nIt consistently outperforms inference-time baselines such as token eviction, quantization, and SVD-based methods, while achieving higher compression ratios. These results support KVTC as a practical building block for memory-efficient LLM serving with reusable KV caches.",
+      "url": "https://openreview.net/forum?id=aNVKROYpLB",
+      "source": "conference_papers",
+      "published": "2026-01-26",
+      "discovered_at": "2026-12-17",
+      "source_type": "paper",
+      "source_detail": "openreview:ICLR",
+      "track_hints": [],
+      "retrieval_meta": {
+        "conference_name": "ICLR",
+        "conference_year": "2026",
+        "venue": "ICLR 2026 Poster",
+        "venueid": "ICLR.cc/2026/Conference"
+      },
+      "scores": {
+        "business_relevance": 5,
+        "technical_novelty": 4,
+        "practicality": 4,
+        "evidence_quality": 5,
+        "timeliness": 5
+      },
+      "total_score": 4.5,
+      "track_fit": "core",
+      "preference_bonus": 0.1,
+      "adjusted_score": 4.6,
+      "age_days": 326,
+      "eligible": true,
+      "company": [],
+      "rank": 4,
+      "summary": "多轮对话和反复改代码时，共享前缀让 KV cache 可以跨轮复用，但不再活跃的缓存会占用稀缺的 GPU 显存，要么卸载，要么之后重新计算。KVTC 是一个轻量的变换编码器，借鉴经典媒体压缩，把基于主成分分析的特征去相关、自适应量化和熵编码结合起来压缩 KV cache，只需一次简短的初始校准，也不改动模型参数。它最高可压缩 20 倍，同时保持推理和长上下文任务的准确率，特定场景下可达 40 倍或更高。在 Llama 3、Mistral NeMo 等模型和多个基准上，它在更高压缩率下稳定优于 token 淘汰、量化和基于 SVD 的推理时基线。==像压缩媒体一样对 KV cache 做变换编码，可以在保持准确率的同时大幅缩小可复用缓存的存储体积==。",
+      "key_insight": "",
+      "card_status": "done",
+      "venue": {
+        "name": "ICLR",
+        "year": 2026,
+        "track": "",
+        "label": "ICLR 2026",
+        "url": "https://openreview.net/forum?id=aNVKROYpLB",
+        "source": "openreview_venue",
+        "evidence": "OpenReview: ICLR 2026 Poster (venueid ICLR.cc/2026/Conference)"
+      },
+      "venue_badge": {
+        "label": "ICLR 2026",
+        "url": "https://openreview.net/forum?id=aNVKROYpLB",
+        "logo": "venues/iclr.svg",
+        "title": "Accepted at ICLR 2026",
+        "name": "ICLR"
+      },
+      "company_logos": []
+    },
+    {
+      "id": "arxiv:2612.25909",
+      "title": "DSpruce: Shortlist-Restricted Serial Correction for Parallel Block Speculative Decoding",
+      "authors": "Shiyu Nagao, Akihiro Inokuchi",
+      "abstract": "Parallel block drafters accelerate speculative decoding by predicting an entire block of future tokens in one forward pass. However, they predict each position without knowing which tokens were chosen at earlier positions, causing drafted tokens to conflict with one another and fail verification early. Existing sequential heads restore these token-to-token dependencies after the parallel pass, but they either project across the full vocabulary at a cost proportional to vocabulary size or renormalize probabilities within a small candidate set while discarding all remaining tokens. To resolve this trade-off, we introduce DSpruce, a speculative decoding framework with shortlist-restricted serial correction. DSpruce attaches a small recurrent head to a parallel drafter and updates scores only for the top-$M$ candidate tokens while leaving all other scores unchanged. Because the remaining scores do not change, DSpruce precomputes their maximum and normalization sum once in parallel, preserving the full-vocabulary distribution at a per-step cost independent of vocabulary size. Sharing this single parallel pass across branches, DSpruce advances only its recurrent state along each branch to build conditional draft trees without retraining. Across eight benchmarks on Qwen3-4B, Qwen3-8B, and Qwen3.5-4B, DSpruce reaches a mean acceptance length above 12 tokens at $N=256$ ($2.0\\times$ DFlash and $1.2\\times$ MFD) and accelerates autoregressive decoding by up to $11.4\\times$ in Transformers ($1.6\\times$ MFD and $1.8\\times$ DARTree), $7.2\\times$ in vLLM ($1.6\\times$ DFlash), and $6.5\\times$ in SGLang ($1.1\\times$ MFD and $1.6\\times$ DFlash).",
+      "url": "https://arxiv.org/abs/2612.25909",
+      "source": "arxiv",
+      "published": "2026-12-17",
+      "discovered_at": "2026-12-17",
+      "source_type": "paper",
+      "source_detail": "",
+      "track_hints": [],
+      "retrieval_meta": {
+        "category": "cs.CL",
+        "categories": [
+          "cs.LG",
+          "cs.CL"
+        ],
+        "fetch_method": "arxiv_oai",
+        "announced": "2026-12-17",
+        "created": "2026-12-17"
+      },
+      "scores": {
+        "business_relevance": 4,
+        "technical_novelty": 4,
+        "practicality": 5,
+        "evidence_quality": 5,
+        "timeliness": 5
+      },
+      "total_score": 4.45,
+      "track_fit": "core",
+      "preference_bonus": 0.05,
+      "adjusted_score": 4.5,
+      "age_days": 1,
+      "eligible": true,
+      "company": [
+        "Kwansei Gakuin University"
+      ],
+      "rank": 5,
+      "summary": "并行块草稿模型一次前向就能预测一整块未来 token 来加速投机解码，但每个位置在预测时并不知道前面位置选了哪些 token，草稿 token 之间容易冲突，导致验证很早失败。已有的顺序头在并行之后补回这种依赖，但要么在整个词表上投影，要么只在小候选集内重新归一化并丢弃其余 token。DSpruce 在并行草稿模型上接一个小型循环头，只更新前 M 个候选 token 的分数，其余分数保持不变，因此可以预先并行算出其余分数的最大值与归一化总和，每步开销与词表大小无关。在三个 Qwen 模型、八个基准上，它的平均接受长度超过 12 个 token，在 Transformers 中最高把自回归解码加速 11.4 倍。==只修正少量候选的分数，就能在不遍历整个词表的情况下恢复草稿 token 之间的依赖==。",
+      "key_insight": "",
+      "card_status": "done",
+      "company_logos": [
+        {
+          "name": "Kwansei Gakuin University",
+          "logo": null,
+          "hue": 267
+        }
+      ]
+    },
+    {
+      "id": "arxiv:2612.26616",
+      "title": "CP-KV Sharding: Breaking the KV Capacity Wall in Context Parallelism for Long-Context LLM Serving",
+      "authors": "Hao Yin, Yichen Wang, Fangyong Jin, Hanrui Zhang, Junping Zhao",
+      "abstract": "Context Parallelism (CP) accelerates long-context MoE+MLA+DSA prefill by up to 2.26x at 128K by partitioning O(S^2) Indexer queries across ranks, but native CP replicates persistent KV caches across all N_cp ranks, creating cascading three-tier redundancy across GPU HBM (L1), Host HiCache (L2), and Prefill-to-Decode (P-&gt;D) transfer. Prior sequence and remote-tier sharding omit global-view DSA prefill prefetching and in-engine L1/L2 folding, while SGLang Layer-split broadcasts each layer's full allocated KV pool regardless of sequence length and lacks Pipeline Parallelism (PP) and simultaneous HiCache+MTP support. We present CP-KV Sharding, a page-orthogonal persistent KV sharding design for CP serving. Using consensus-free block striping (B=16), it unifies MLA latent KV, DSA index_k, and MTP draft states without modifying radix prefix trees or global layer indices. Rank-regularized zero-permute assembly, dynamic scratch, and dual-stream layer-ahead prefetching keep intra-CP traffic proportional to active prefix length while hiding AllGather latency behind intra-node NVLink compute up to 128K. Because sharding is orthogonal to layers, CP-KV Sharding folds Host HiCache by 1/N_cp, aligns staged P-&gt;D transfer with local ownership, and runs natively with PP and HiCache+MTP. On production GLM-5.3 deployments, CP-KV Sharding expands HBM capacity by 6.68x (TP8+CP8) and 3.30x (TP4xPP2+CP4, capacity-verified) and quadruples nominal L1+L2 capacity under CP4. On 256K-512K NIAH, it cuts L1 TTFT by 2.28-2.43x and L2 TTFT by up to 42.3% over Layer-split, outperforming it on all cold misses. On multi-turn sessions, it raises SLA concurrency by 3.5x and peak output throughput by 2.14x while sustaining a 98.66% warm hit rate over an all-CP P-&gt;D Native+HiCache baseline.",
+      "url": "https://arxiv.org/abs/2612.26616",
+      "source": "arxiv",
+      "published": "2026-12-17",
+      "discovered_at": "2026-12-17",
+      "source_type": "paper",
+      "source_detail": "",
+      "track_hints": [],
+      "retrieval_meta": {
+        "category": "cs.DC",
+        "categories": [
+          "cs.DC"
+        ],
+        "fetch_method": "arxiv_oai",
+        "announced": "2026-12-17",
+        "created": "2026-12-17"
+      },
+      "scores": {
+        "business_relevance": 5,
+        "technical_novelty": 4,
+        "practicality": 4,
+        "evidence_quality": 4,
+        "timeliness": 5
+      },
+      "total_score": 4.4,
+      "track_fit": "core",
+      "preference_bonus": 0.1,
+      "adjusted_score": 4.5,
+      "age_days": 1,
+      "eligible": true,
+      "company": [
+        "Rank Computing"
+      ],
+      "rank": 6,
+      "summary": "上下文并行能加速长上下文模型的预填充，但它会把持久化的 KV cache 在所有并行副本上复制一份，GPU 显存、主机缓存以及预填充到解码的传输都因此产生冗余。CP-KV Sharding 按页把持久化 KV 分片到各个上下文并行副本上，同时覆盖 MLA 的潜在 KV、稀疏注意力索引和多 token 预测的草稿状态，不改动前缀树。在线上 GLM-5.3 部署中，它把显存可容纳的 KV 容量扩大到 6.68 倍。在 256K 到 512K 的大海捞针测试中，相比按层切分的方案，它把显存命中时的首 token 延迟降低一半以上。==把上下文并行中重复保存的 KV cache 按页分片，可以在不牺牲长上下文性能的情况下扩大可服务的缓存容量==。",
+      "key_insight": "",
+      "card_status": "done",
+      "company_logos": [
+        {
+          "name": "Rank Computing",
+          "logo": null,
+          "hue": 104
+        }
+      ]
+    },
+    {
+      "id": "arxiv:2612.26162",
+      "title": "Ocyroe: Learning and Verifying Draft Trees for Long-Horizon Speculative Decoding",
+      "authors": "Hui Zeng, Xinran Wei, Wenxuan Hou, Zixiang Wei, Xuwen Xiang, Hui Li, Tianyang Zheng, Fusong Ju, Huanhuan Xia, Pengfei Yang",
+      "abstract": "Tree-based speculative decoding accelerates autoregressive large language models by verifying branching multi-token continuations in parallel. However, in long-horizon generation with large contexts and extended outputs, draft trees lose speedup to two bottlenecks: uncalibrated drafts discard likely continuations under finite tree budgets, while unified masked verification inflates latency with context length and concurrency. In this paper, we introduce Ocyroe, a framework that addresses both bottlenecks across draft-tree training and verification. For training, Ocyroe distills draft-tree models from soft target distributions over full trajectories, supervising both candidate token selection and path-conditional branch scoring so draft probabilities stay calibrated throughout long generations. For verification, Ocyroe decomposes tree attention into an unmasked prefix pass and a masked suffix pass combined via log-sum-exp merging, confining the tree mask to the compact draft tree rather than the full context. Across Qwen3-4B, 8B, and 14B on reasoning, coding, and agent benchmarks in thinking mode, Ocyroe consistently achieves the highest acceptance length and delivers up to 4.19x lossless speedup over autoregressive decoding, with strong gains in long-context and concurrent serving. Code is available at https://github.com/hzeng2000/Ocyroe.",
+      "url": "https://arxiv.org/abs/2612.26162",
+      "source": "arxiv",
+      "published": "2026-12-17",
+      "discovered_at": "2026-12-17",
+      "source_type": "paper",
+      "source_detail": "",
+      "track_hints": [],
+      "retrieval_meta": {
+        "category": "cs.CL",
+        "categories": [
+          "cs.CL"
+        ],
+        "fetch_method": "arxiv_oai",
+        "announced": "2026-12-17",
+        "created": "2026-12-17"
+      },
+      "scores": {
+        "business_relevance": 4,
+        "technical_novelty": 4,
+        "practicality": 5,
+        "evidence_quality": 4,
+        "timeliness": 5
+      },
+      "total_score": 4.35,
+      "track_fit": "core",
+      "preference_bonus": 0.05,
+      "adjusted_score": 4.4,
+      "age_days": 1,
+      "eligible": true,
+      "company": [
+        "Xidian University",
+        "Zhongguancun Academy",
+        "Zhongguancun Institute of Artificial Intelligence",
+        "Fudan University"
+      ],
+      "rank": 7,
+      "summary": "树状投机解码通过并行验证多条分支的后续 token 来加速大模型生成，但在长上下文、长输出的生成中，未校准的草稿会在有限的树预算下丢掉可能的延续，统一的带掩码验证也会随上下文长度和并发增加而变慢。Ocyroe 在训练时用完整轨迹上的软目标分布蒸馏草稿树模型，让草稿概率在长生成过程中保持校准；验证时把树注意力拆成不带掩码的前缀部分和带掩码的后缀部分再合并，使树掩码只作用于草稿树。在三个规模的 Qwen3 模型上，它在推理、代码和智能体基准上都取得最高的接受长度，相比自回归解码最高获得 4.19 倍的无损加速。==让草稿概率保持校准，并把验证掩码限制在草稿树上，可以改善长程生成中的投机解码加速==。",
+      "key_insight": "",
+      "card_status": "done",
+      "company_logos": [
+        {
+          "name": "Xidian University",
+          "logo": "logos/xidian-university.png",
+          "hue": 270
+        },
+        {
+          "name": "Zhongguancun Academy",
+          "logo": null,
+          "hue": 268
+        },
+        {
+          "name": "Zhongguancun Institute of Artificial Intelligence",
+          "logo": null,
+          "hue": 45
+        },
+        {
+          "name": "Fudan University",
+          "logo": "logos/fudan.png",
+          "hue": 168
+        }
+      ]
+    },
+    {
+      "id": "blog_rss:elastic_search_labs:https://www.elastic.co/search-labs/blog/autosharding-serverless-standard-indices",
+      "title": "Terabytes in one index: Elasticsearch Serverless reshards in place",
+      "authors": "",
+      "abstract": "See how Elasticsearch Serverless autosharding splits a live standard index into more shards, including the file copy on the object store and the search filter that prevents double counting.",
+      "url": "https://www.elastic.co/search-labs/blog/autosharding-serverless-standard-indices",
+      "source": "blog_rss",
+      "published": "2026-12-17",
+      "discovered_at": "2026-12-17",
+      "source_type": "blog",
+      "source_detail": "elastic_search_labs",
+      "track_hints": [],
+      "retrieval_meta": {},
+      "scores": {
+        "business_relevance": 5,
+        "technical_novelty": 4,
+        "practicality": 4,
+        "evidence_quality": 3,
+        "timeliness": 5
+      },
+      "total_score": 4.3,
+      "track_fit": "core",
+      "preference_bonus": 0.1,
+      "adjusted_score": 4.4,
+      "age_days": 1,
+      "eligible": true,
+      "company": [
+        "Elastic"
+      ],
+      "rank": 8,
+      "summary": "Elasticsearch 索引的分片数过去在创建时就固定下来，因此要么一开始就按未来最大规模预留多余分片，要么在索引长大后重新索引。Elasticsearch Serverless 现在支持对普通索引原地自动分片：控制器发现索引增长到需要更多分片时，把分片数翻倍，索引期间仍可继续写入和搜索。新分片在对象存储上直接复制源分片的文件，激活后两边各自删除不再属于自己的文档，在删除完成前由搜索副本上的过滤条件隐藏这些文档，避免重复计数。目前自动分片只在索引变大时增加分片，数据删除后不会减少分片。==索引可以随着增长自动拆分出更多分片，使用者不必提前决定分片数==。",
+      "key_insight": "",
+      "card_status": "done",
+      "company_logos": [
+        {
+          "name": "Elastic",
+          "logo": "logos/elastic.png",
+          "hue": 109
+        }
+      ]
+    },
+    {
+      "id": "arxiv:2612.26123",
+      "title": "Hybrid Inference: Serving LLMs on Local GPUs with SLO-Aware Remote Offloading",
+      "authors": "Glen Liu, Muxin Tian, Yiyu Liu, Zhaoyuan Su, Juncheng Yang",
+      "abstract": "Demand for large language model (LLM) inference has grown rapidly due to agents, while open-weight models and local hardware have become increasingly capable. Serving LLMs on local hardware is more economical than relying solely on remote providers, but fixed resources become a bottleneck during traffic spikes, leading to long queueing delays and high tail latencies. We formulate this problem as the hybrid inference problem: when and what to offload to minimize cost while not violating latency service-level objectives (SLOs). We show that this problem is NP-hard, and introduce two strawman policies, Eager and Lazy, to address it. We present Nimbus, an SLO-aware router that uses a calibrated timing model to keep local hardware saturated by offloading requests only when they cannot be served locally in time. We evaluate Nimbus on a diverse set of configurations and production traces as well as on live production traffic. Nimbus reduces SLO violations from 50.3% of requests to 0.23% compared to serving all requests locally, and reduces remote cost by 87.3% compared to always offloading. Against Eager, the best strawman policy, Nimbus reduces remote cost by 55.3% and has 5.4x fewer SLO violations. We implemented Nimbus in a production system, reducing SLO violations by 7.5x. Users of the production system now finish end-to-end coding tasks 2.1x faster while offloading only about 2% of requests.",
+      "url": "https://arxiv.org/abs/2612.26123",
+      "source": "arxiv",
+      "published": "2026-12-17",
+      "discovered_at": "2026-12-17",
+      "source_type": "paper",
+      "source_detail": "",
+      "track_hints": [],
+      "retrieval_meta": {
+        "category": "cs.DC",
+        "categories": [
+          "cs.DC"
+        ],
+        "fetch_method": "arxiv_oai",
+        "announced": "2026-12-17",
+        "created": "2026-12-17"
+      },
+      "scores": {
+        "business_relevance": 4,
+        "technical_novelty": 4,
+        "practicality": 4,
+        "evidence_quality": 5,
+        "timeliness": 5
+      },
+      "total_score": 4.2,
+      "track_fit": "core",
+      "preference_bonus": 0.05,
+      "adjusted_score": 4.25,
+      "age_days": 1,
+      "eligible": true,
+      "company": [
+        "Harvard",
+        "University of Toronto",
+        "Snowflake"
+      ],
+      "rank": 9,
+      "summary": "在本地硬件上部署大模型比完全依赖远程服务更省钱，但本地资源固定，流量高峰时会排队，尾延迟升高。论文把这个问题表述为混合推理：决定何时把哪些请求转给远程服务，在不违反延迟服务目标的前提下尽量降低成本，并证明该问题是 NP 难的。Nimbus 是一个感知服务目标的路由器，用校准过的耗时模型让本地硬件保持饱和，只在请求无法按时在本地完成时才转发。相比全部本地处理，Nimbus 把违反服务目标的请求比例从 50.3% 降到 0.23%；相比总是转发，远程成本降低 87.3%。在生产系统中，它把违反服务目标的比例降到原来的约七分之一。==本地优先、只在预计无法按时完成时才转发远程，可以同时控制成本和尾延迟==。",
+      "key_insight": "",
+      "card_status": "done",
+      "company_logos": [
+        {
+          "name": "Harvard",
+          "logo": "logos/harvard.png",
+          "hue": 314
+        },
+        {
+          "name": "University of Toronto",
+          "logo": "logos/university-of-toronto.png",
+          "hue": 152
+        },
+        {
+          "name": "Snowflake",
+          "logo": "logos/snowflake.png",
+          "hue": 88
+        }
+      ]
+    },
+    {
+      "id": "arxiv:2612.25800",
+      "title": "Which vLLM? Baseline Identity and Version Sensitivity in Multi-LoRA Serving Evaluations",
+      "authors": "Georgii Kliukovkin",
+      "abstract": "Papers on serving many LoRA adapters over one base model usually report gains against \"vLLM\". A companion study of 62 such papers (arXiv:2611.35270) found that the label covers several unlike configurations. Here we go from reading to running: we execute the vLLM baselines shipped in the artifacts of two widely cited systems, read the code of a third, and measure how much the baseline configuration and the vLLM release under it move the result. We do not re-run any proposed system and make no claim about its reported advantage. First, the three artifacts, built on vLLM releases that could not serve adapters natively, use three different stand-ins for a vLLM multi-adapter baseline, and each runs base-model computation only. Second, one artifact's baseline launcher depends on how one vLLM function accounts for GPU memory: it starts every published configuration up to vLLM 0.2.4, and on 0.2.5, released after the paper, it fails or starts a worker that returns empty responses which the client counts as served. The same client times the first response chunk on a streaming endpoint for the proposed system and a non-streaming one for the baseline; the paper's throughput comparison is unaffected, but the baseline's attainment field is 5-10x lower than with streaming. Third, on a fixed workload (Qwen3-8B, A100 80 GB, vLLM 0.34.0, 128 adapters), baseline configuration alone moves goodput by up to 1.4x among 16-128 adapter slots, by more than 7x against the engine's default of one slot (one seed), and by about 2.6-3.7x between a bare base model and native multi-adapter serving; at two adapters, merged copies are below native serving without the MPS daemon (0.70-0.72x) and above it with the daemon (1.10-1.20x). We release scripts, logs and a short protocol for stating a vLLM baseline so that it can be re-run.",
+      "url": "https://arxiv.org/abs/2612.25800",
+      "source": "arxiv",
+      "published": "2026-12-17",
+      "discovered_at": "2026-12-17",
+      "source_type": "paper",
+      "source_detail": "",
+      "track_hints": [],
+      "retrieval_meta": {
+        "category": "cs.LG",
+        "categories": [
+          "cs.DC",
+          "cs.LG",
+          "cs.PF"
+        ],
+        "fetch_method": "arxiv_oai",
+        "announced": "2026-12-17",
+        "created": "2026-12-17"
+      },
+      "scores": {
+        "business_relevance": 4,
+        "technical_novelty": 3,
+        "practicality": 5,
+        "evidence_quality": 5,
+        "timeliness": 5
+      },
+      "total_score": 4.2,
+      "track_fit": "core",
+      "preference_bonus": 0.05,
+      "adjusted_score": 4.25,
+      "age_days": 1,
+      "eligible": true,
+      "company": [],
+      "rank": 10,
+      "summary": "研究在一个基座模型上服务多个 LoRA 适配器的论文，通常报告相对 vLLM 的提升，但这个名字背后可能是几种不同的配置。作者实际运行了两个被广泛引用的系统随附的 vLLM 基线，并阅读了第三个系统的代码。三个基线基于尚不能原生服务适配器的 vLLM 版本，采用了三种不同的替代做法，而且都只运行基座模型的计算。其中一个基线的启动脚本依赖某个 vLLM 函数统计显存的方式，在论文发表后发布的 vLLM 0.2.5 上会失败，或返回被客户端计为已服务的空响应。在固定负载下，仅基线配置不同，就能让有效吞吐在 16 到 128 个适配器槽位之间相差最多 1.4 倍。==比较多 LoRA 服务系统时，需要写清楚 vLLM 基线的具体配置和版本==。",
+      "key_insight": "",
+      "card_status": "done",
+      "company_logos": []
+    }
+  ],
+  "code_projects": [
+    {
+      "id": "github:xzx34/PaperDraw",
+      "title": "PaperDraw: PaperDraw is a harness for drawing the figures and tables of research papers, operated by agents such as Claude Code and Codex",
+      "authors": "xzx34",
+      "abstract": "PaperDraw is a harness for drawing the figures and tables of research papers, operated by agents such as Claude Code and Codex",
+      "url": "https://github.com/xzx34/PaperDraw",
+      "source": "github",
+      "published": "2026-12-16",
+      "discovered_at": "2026-12-17",
+      "source_type": "code",
+      "source_detail": "github_trending",
+      "track_hints": [],
+      "retrieval_meta": {
+        "full_name": "xzx34/PaperDraw",
+        "owner": "xzx34",
+        "description": "PaperDraw is a harness for drawing the figures and tables of research papers, operated by agents such as Claude Code and Codex",
+        "created_at": "2026-12-16T21:50:17Z",
+        "updated_at": "2026-12-17",
+        "pushed_at": "2026-12-16",
+        "stargazers_count": 575,
+        "language": "Python",
+        "topics": []
+      },
+      "description": "PaperDraw is a harness for drawing the figures and tables of research papers, operated by agents such as Claude Code and Codex",
+      "language": "Python",
+      "stars": 575,
+      "created_at": "2026-12-16",
+      "rank": 1
+    },
+    {
+      "id": "github:ParthJadhav/Rust_Search",
+      "title": "Rust_Search: Find files and directories in Rust by name, extension, size and date. Embed recursive search in your app with SearchBuilder.",
+      "authors": "ParthJadhav",
+      "abstract": "Find files and directories in Rust by name, extension, size and date. Embed recursive search in your app with SearchBuilder.",
+      "url": "https://github.com/ParthJadhav/Rust_Search",
+      "source": "github",
+      "published": "2022-10-29",
+      "discovered_at": "2026-12-17",
+      "source_type": "code",
+      "source_detail": "github_trending",
+      "track_hints": [],
+      "retrieval_meta": {
+        "full_name": "ParthJadhav/Rust_Search",
+        "owner": "ParthJadhav",
+        "description": "Find files and directories in Rust by name, extension, size and date. Embed recursive search in your app with SearchBuilder.",
+        "created_at": "2022-10-29T06:55:19Z",
+        "updated_at": "2026-12-17",
+        "pushed_at": "2026-12-17",
+        "stargazers_count": 196,
+        "language": "Rust",
+        "topics": [
+          "crate",
+          "directory-traversal",
+          "fast",
+          "file-finder",
+          "file-search",
+          "filesearch",
+          "filesystem",
+          "hacktoberfest",
+          "library",
+          "recursive-algorithm",
+          "rust",
+          "rust-crate",
+          "rust-lang",
+          "rust-search",
+          "rustsearch",
+          "search",
+          "search-algorithm",
+          "search-engine"
+        ]
+      },
+      "description": "Find files and directories in Rust by name, extension, size and date. Embed recursive search in your app with SearchBuilder.",
+      "language": "Rust",
+      "stars": 196,
+      "created_at": "2022-10-29",
+      "rank": 2
+    },
+    {
+      "id": "github:tradeseer/seer-proof",
+      "title": "seer-proof: Open research on financial agent evaluation, witnessed decision commitments, counterfactual execution and selective disclosure.",
+      "authors": "tradeseer",
+      "abstract": "Open research on financial agent evaluation, witnessed decision commitments, counterfactual execution and selective disclosure.",
+      "url": "https://github.com/tradeseer/seer-proof",
+      "source": "github",
+      "published": "2026-12-15",
+      "discovered_at": "2026-12-17",
+      "source_type": "code",
+      "source_detail": "github_trending",
+      "track_hints": [],
+      "retrieval_meta": {
+        "full_name": "tradeseer/seer-proof",
+        "owner": "tradeseer",
+        "description": "Open research on financial agent evaluation, witnessed decision commitments, counterfactual execution and selective disclosure.",
+        "created_at": "2026-12-15T14:16:28Z",
+        "updated_at": "2026-12-17",
+        "pushed_at": "2026-12-15",
+        "stargazers_count": 194,
+        "language": "JavaScript",
+        "topics": []
+      },
+      "description": "Open research on financial agent evaluation, witnessed decision commitments, counterfactual execution and selective disclosure.",
+      "language": "JavaScript",
+      "stars": 194,
+      "created_at": "2026-12-15",
+      "rank": 3
+    },
+    {
+      "id": "hf_model:internlm/Sage-Decision-1.5-27B",
+      "title": "internlm/Sage-Decision-1.5-27B",
+      "authors": "internlm",
+      "description": "pipeline: image-text-to-text; tags: transformers, safetensors, qwen3_5, image-text-to-text, decision-making, multimodal, structured-prediction, conversational",
+      "abstract": "pipeline: image-text-to-text; tags: transformers, safetensors, qwen3_5, image-text-to-text, decision-making, multimodal, structured-prediction, conversational",
+      "url": "https://huggingface.co/internlm/Sage-Decision-1.5-27B",
+      "source": "huggingface",
+      "source_type": "code",
+      "source_detail": "huggingface_model",
+      "stars": 4,
+      "language": "model",
+      "created_at": "2026-12-15",
+      "updated_at": "2026-12-16",
+      "published": "2026-12-15",
+      "discovered_at": "2026-12-17",
+      "retrieval_meta": {
+        "repo_type": "model",
+        "repo_id": "internlm/Sage-Decision-1.5-27B",
+        "likes": 4,
+        "downloads": 848,
+        "pipeline_tag": "image-text-to-text",
+        "tags": [
+          "transformers",
+          "safetensors",
+          "qwen3_5",
+          "image-text-to-text",
+          "decision-making",
+          "multimodal",
+          "structured-prediction",
+          "conversational",
+          "base_model:Qwen/Qwen3.8-27B",
+          "base_model:finetune:Qwen/Qwen3.8-27B",
+          "license:apache-2.0",
+          "endpoints_compatible",
+          "region:us"
+        ],
+        "created_at": "2026-12-15T08:53:15.000Z",
+        "last_modified": "2026-12-16T02:54:21.000Z"
+      },
+      "rank": 4
+    },
+    {
+      "id": "hf_dataset:internlm/Sage-Med-Preview-Eval-Data",
+      "title": "internlm/Sage-Med-Preview-Eval-Data",
+      "authors": "internlm",
+      "description": "Sage-Med-Preview Evaluation Results Sage-Med Team · Shanghai Artificial Intelligence Laboratory Model · Paper · Leaderboard · GitHub Overview This archive accompanies Sage-Med: Scaling Medical Multimodal Intelligence. The paper's results tables report Sage-Med-Preview (35B total ; tags: license:other, arxiv:2611.34575, region:us, medical, multimodal, evaluation, benchmark",
+      "abstract": "Sage-Med-Preview Evaluation Results Sage-Med Team · Shanghai Artificial Intelligence Laboratory Model · Paper · Leaderboard · GitHub Overview This archive accompanies Sage-Med: Scaling Medical Multimodal Intelligence. The paper's results tables report Sage-Med-Preview (35B total ; tags: license:other, arxiv:2611.34575, region:us, medical, multimodal, evaluation, benchmark",
+      "url": "https://huggingface.co/datasets/internlm/Sage-Med-Preview-Eval-Data",
+      "source": "huggingface",
+      "source_type": "code",
+      "source_detail": "huggingface_dataset",
+      "stars": 3,
+      "language": "dataset",
+      "created_at": "2026-12-10",
+      "updated_at": "2026-12-17",
+      "published": "2026-12-10",
+      "discovered_at": "2026-12-17",
+      "retrieval_meta": {
+        "repo_type": "dataset",
+        "repo_id": "internlm/Sage-Med-Preview-Eval-Data",
+        "likes": 3,
+        "downloads": 3759,
+        "pipeline_tag": "",
+        "tags": [
+          "license:other",
+          "arxiv:2611.34575",
+          "region:us",
+          "medical",
+          "multimodal",
+          "evaluation",
+          "benchmark"
+        ],
+        "created_at": "2026-12-10T13:41:28.000Z",
+        "last_modified": "2026-12-17T07:16:06.000Z"
+      },
+      "rank": 5
+    },
+    {
+      "id": "hf_model:internlm/Sage-Decision-1.5-4B",
+      "title": "internlm/Sage-Decision-1.5-4B",
+      "authors": "internlm",
+      "description": "pipeline: image-text-to-text; tags: transformers, safetensors, qwen3_5, image-text-to-text, decision-making, multimodal, structured-prediction, conversational",
+      "abstract": "pipeline: image-text-to-text; tags: transformers, safetensors, qwen3_5, image-text-to-text, decision-making, multimodal, structured-prediction, conversational",
+      "url": "https://huggingface.co/internlm/Sage-Decision-1.5-4B",
+      "source": "huggingface",
+      "source_type": "code",
+      "source_detail": "huggingface_model",
+      "stars": 2,
+      "language": "model",
+      "created_at": "2026-12-15",
+      "updated_at": "2026-12-16",
+      "published": "2026-12-15",
+      "discovered_at": "2026-12-17",
+      "retrieval_meta": {
+        "repo_type": "model",
+        "repo_id": "internlm/Sage-Decision-1.5-4B",
+        "likes": 2,
+        "downloads": 568,
+        "pipeline_tag": "image-text-to-text",
+        "tags": [
+          "transformers",
+          "safetensors",
+          "qwen3_5",
+          "image-text-to-text",
+          "decision-making",
+          "multimodal",
+          "structured-prediction",
+          "conversational",
+          "base_model:Qwen/Qwen3.5-4B",
+          "base_model:finetune:Qwen/Qwen3.5-4B",
+          "license:apache-2.0",
+          "endpoints_compatible",
+          "region:us"
+        ],
+        "created_at": "2026-12-15T08:53:13.000Z",
+        "last_modified": "2026-12-16T02:54:17.000Z"
+      },
+      "rank": 6
+    },
+    {
+      "id": "hf_model:internlm/Sage-Decision-1.5-9B",
+      "title": "internlm/Sage-Decision-1.5-9B",
+      "authors": "internlm",
+      "description": "pipeline: image-text-to-text; tags: transformers, safetensors, qwen3_5, image-text-to-text, decision-making, multimodal, structured-prediction, conversational",
+      "abstract": "pipeline: image-text-to-text; tags: transformers, safetensors, qwen3_5, image-text-to-text, decision-making, multimodal, structured-prediction, conversational",
+      "url": "https://huggingface.co/internlm/Sage-Decision-1.5-9B",
+      "source": "huggingface",
+      "source_type": "code",
+      "source_detail": "huggingface_model",
+      "stars": 1,
+      "language": "model",
+      "created_at": "2026-12-15",
+      "updated_at": "2026-12-16",
+      "published": "2026-12-15",
+      "discovered_at": "2026-12-17",
+      "retrieval_meta": {
+        "repo_type": "model",
+        "repo_id": "internlm/Sage-Decision-1.5-9B",
+        "likes": 1,
+        "downloads": 521,
+        "pipeline_tag": "image-text-to-text",
+        "tags": [
+          "transformers",
+          "safetensors",
+          "qwen3_5",
+          "image-text-to-text",
+          "decision-making",
+          "multimodal",
+          "structured-prediction",
+          "conversational",
+          "base_model:Qwen/Qwen3.5-9B",
+          "base_model:finetune:Qwen/Qwen3.5-9B",
+          "license:apache-2.0",
+          "endpoints_compatible",
+          "region:us"
+        ],
+        "created_at": "2026-12-15T08:53:14.000Z",
+        "last_modified": "2026-12-16T02:54:19.000Z"
+      },
+      "rank": 7
+    },
+    {
+      "id": "hf_model:internlm/Sage-Decision-1.5-2B",
+      "title": "internlm/Sage-Decision-1.5-2B",
+      "authors": "internlm",
+      "description": "pipeline: image-text-to-text; tags: transformers, safetensors, qwen3_5, image-text-to-text, decision-making, multimodal, structured-prediction, conversational",
+      "abstract": "pipeline: image-text-to-text; tags: transformers, safetensors, qwen3_5, image-text-to-text, decision-making, multimodal, structured-prediction, conversational",
+      "url": "https://huggingface.co/internlm/Sage-Decision-1.5-2B",
+      "source": "huggingface",
+      "source_type": "code",
+      "source_detail": "huggingface_model",
+      "stars": 1,
+      "language": "model",
+      "created_at": "2026-12-15",
+      "updated_at": "2026-12-16",
+      "published": "2026-12-15",
+      "discovered_at": "2026-12-17",
+      "retrieval_meta": {
+        "repo_type": "model",
+        "repo_id": "internlm/Sage-Decision-1.5-2B",
+        "likes": 1,
+        "downloads": 251,
+        "pipeline_tag": "image-text-to-text",
+        "tags": [
+          "transformers",
+          "safetensors",
+          "qwen3_5",
+          "image-text-to-text",
+          "decision-making",
+          "multimodal",
+          "structured-prediction",
+          "conversational",
+          "base_model:Qwen/Qwen3.5-2B",
+          "base_model:finetune:Qwen/Qwen3.5-2B",
+          "license:apache-2.0",
+          "endpoints_compatible",
+          "region:us"
+        ],
+        "created_at": "2026-12-15T08:53:12.000Z",
+        "last_modified": "2026-12-16T02:54:14.000Z"
+      },
+      "rank": 8
+    }
+  ],
+  "scenario_by": "grok-bot"
+}
