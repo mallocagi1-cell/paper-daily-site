@@ -1,0 +1,814 @@
+{
+  "date": "2026-12-21",
+  "track": "infra",
+  "scenario": "今天的基础设施赛道入选十篇，重点是检索索引、推理服务和缓存管理的效率与一致性。FlowShard 重新设计 GPU 图检索中的候选管理，减少串行等待。一项研究发现，带投影头的视觉多向量检索模型事后压缩的余地较小。SieveTok 在 GPU 上做逐位一致的分词，兼顾批量吞吐和在线请求延迟。前缀缓存抖动的研究指出，多轮智能体负载超过阈值后缓存可能长期失效，需要准入控制。其余几篇包括向量索引在文档更新延迟或乱序时的一致性、让 CPU 计算冷专家时与 GPU 逐位一致的服务方案、按负载调整测试时搜索预算的服务层，以及 NVIDIA Dynamo 的边车部署方式。还有模拟 KV 缓存管理的部署前评估工具，以及机密计算下减少后台 KV 搬移干扰的方法。",
+  "stats": {
+    "papers_scored": 63,
+    "papers_selected": 10,
+    "score_min": 3.7,
+    "score_max": 4.5
+  },
+  "papers": [
+    {
+      "id": "arxiv:2612.28755",
+      "title": "FlowShard: Breaking Serialization Bottlenecks in GPU Graph-Based Search",
+      "authors": "Kejing Lu, Yusuke Matsui, Yoshiharu Ishikawa, Chuan Xiao, Jianbin Qin",
+      "abstract": "GPU graph-based ANNS exposes abundant parallelism in neighbor expansion and distance computation, but its per-query search loop is often limited by stateful candidate management. Generated candidates must claim query-local visited state, and promising candidates must update an ordered frontier that controls future expansion. These two paths introduce frequent serialization bottlenecks that conventional distance-centric GPU parallelism cannot solve. We present FlowShard, a CTA-local warp-sharded candidate-flow architecture that applies flow control before visited claiming and distributes the surviving work across independent state paths owned by warp shards and lanes. FlowShard performs warp-parallel flow-control testing, balanced exact-distance evaluation, and shard-local frontier maintenance within one query CTA. Active and deferred windows turn one centralized ordered frontier into multiple short, staged insertion paths. Across eight datasets on the RTX PRO 6000, FlowShard is up to 6.6x faster than the better of CAGRA and Jasper at 0.98 recall, and 2.7x faster in geometric mean for both k = 10 and k = 100 over the datasets on which FlowShard and a baseline both reach this recall. The A100 repeats the high-recall gain with a 2.5x geometric mean for k = 100.",
+      "url": "https://arxiv.org/abs/2612.28755",
+      "source": "arxiv",
+      "published": "2026-12-18",
+      "discovered_at": "2026-12-20",
+      "source_type": "paper",
+      "source_detail": "",
+      "track_hints": [],
+      "retrieval_meta": {
+        "category": "cs.IR",
+        "categories": [
+          "cs.DC",
+          "cs.AI",
+          "cs.AR",
+          "cs.DB",
+          "cs.IR"
+        ],
+        "fetch_method": "arxiv_oai",
+        "announced": "2026-12-18",
+        "created": "2026-12-18"
+      },
+      "scores": {
+        "business_relevance": 5,
+        "technical_novelty": 4,
+        "practicality": 4,
+        "evidence_quality": 5,
+        "timeliness": 5
+      },
+      "total_score": 4.5,
+      "preference_bonus": 0.1,
+      "adjusted_score": 4.6,
+      "track_fit": "core",
+      "rank": 1,
+      "company": [
+        "University of Yamanashi",
+        "University of Tokyo",
+        "Nagoya University",
+        "Osaka University",
+        "Shenzhen University"
+      ],
+      "summary": "GPU 上的图检索能并行展开邻居和计算距离，但每个查询的搜索循环常被候选管理拖慢。新生成的候选要先占用查询自己的访问记录，有希望的候选还要更新决定下一步展开的有序候选队列，这两处都会频繁串行等待，只加速距离计算解决不了。FlowShard 在访问记录占用之前先做流量控制，再把剩下的工作分给由不同线程束负责的独立状态路径。它把一个集中的有序队列拆成多条较短的分阶段插入路径。在 RTX PRO 6000 的八个数据集上，召回率 0.98 时，FlowShard 最多比 CAGRA 和 Jasper 中较好的一个快 6.6 倍。==GPU 图检索的瓶颈不只在距离计算，候选状态的串行更新同样值得重新设计==。",
+      "key_insight": "",
+      "card_status": "done",
+      "company_logos": [
+        {
+          "name": "University of Yamanashi",
+          "logo": null,
+          "hue": 334
+        },
+        {
+          "name": "University of Tokyo",
+          "logo": "logos/university-of-tokyo.png",
+          "hue": 56
+        },
+        {
+          "name": "Nagoya University",
+          "logo": null,
+          "hue": 319
+        },
+        {
+          "name": "Osaka University",
+          "logo": null,
+          "hue": 211
+        },
+        {
+          "name": "Shenzhen University",
+          "logo": "logos/shenzhen-university.png",
+          "hue": 238
+        }
+      ]
+    },
+    {
+      "id": "arxiv:2612.28349",
+      "title": "Already Compressed: A Study of Projection Heads and Index Compression in Visual Late-Interaction Retrieval",
+      "authors": "Michal Průšek, Matyáš Veselý, Jiří Franc",
+      "abstract": "Visual late-interaction retrievers store one vector per image patch, so their indexes are large, and released checkpoints differ widely in how much post-hoc compression they tolerate. Many checkpoints (projected) end in a linear projection head that maps each backbone hidden state to a much shorter stored vector; others (head-less) store the hidden state itself. The head narrows the vector before the index is built, so a projected index arrives already compressed, its headroom for post-hoc compression largely spent. Across eleven checkpoints and three corpora, binarizing the index to one bit per dimension, an eighth of its int8 size, costs head-less checkpoints at most 0.0043 nDCG@10 and projected ones 0.007 to 0.048. We certify a compressed index when a non-inferiority test, corrected over all 344 tests, puts its loss below a margin of 0.01 nDCG@10: on ViDoRe this eightfold reduction is certified for every head-less checkpoint, while the largest reduction we certify for a projected one is 2.7-6.3x. Two within-checkpoint interventions isolate the bottleneck: cutting a head-less checkpoint to 128 dimensions removes its headroom, and bypassing the head of four projected checkpoints restores it on ViDoRe and, for two of them, yields an index both smaller and better than the released native one. On head-less ColEmbed, PCA to 1,024 directions before binarization shrinks the index 32x at unchanged nDCG@10. Whether a checkpoint has a head can be read off its weights and predicts the headroom; the chosen compression still has to be certified on the target corpus.",
+      "url": "https://arxiv.org/abs/2612.28349",
+      "source": "arxiv",
+      "published": "2026-12-18",
+      "discovered_at": "2026-12-20",
+      "source_type": "paper",
+      "source_detail": "",
+      "track_hints": [],
+      "retrieval_meta": {
+        "category": "cs.IR",
+        "categories": [
+          "cs.IR"
+        ],
+        "fetch_method": "arxiv_oai",
+        "announced": "2026-12-18",
+        "created": "2026-12-18"
+      },
+      "scores": {
+        "business_relevance": 5,
+        "technical_novelty": 4,
+        "practicality": 4,
+        "evidence_quality": 4,
+        "timeliness": 5
+      },
+      "total_score": 4.4,
+      "preference_bonus": 0.1,
+      "adjusted_score": 4.5,
+      "track_fit": "core",
+      "rank": 2,
+      "company": [
+        "CTU Prague",
+        "Czech Academy of Sciences"
+      ],
+      "summary": "视觉多向量检索为每个图像块存一个向量，索引很大，而已发布的模型对事后压缩的承受能力差别很大。许多模型末端有一个线性投影头，把主干的隐藏状态映射成更短的存储向量，另一些模型直接存储隐藏状态。投影头在建索引前就缩短了向量，所以带投影头的索引已经压缩过，事后压缩的余地基本用完。在十一个模型和三个语料上，把索引二值化为每维一比特，不带投影头的模型 nDCG@10 最多损失 0.0043，带投影头的模型损失 0.007 到 0.048。去掉四个带投影头模型的投影头后，压缩余地恢复，其中两个得到的索引比原发布版本更小也更好。==判断一个多向量索引还能压缩多少，可以先看模型有没有投影头，但最终仍要在目标语料上验证==。",
+      "key_insight": "",
+      "card_status": "done",
+      "company_logos": [
+        {
+          "name": "CTU Prague",
+          "logo": null,
+          "hue": 170
+        },
+        {
+          "name": "Czech Academy of Sciences",
+          "logo": "logos/czech-academy-of-sciences.png",
+          "hue": 277
+        }
+      ]
+    },
+    {
+      "id": "arxiv:2612.28884",
+      "title": "SieveTok: Stateless, Exact GPU Tokenization for Batch and Online Workloads",
+      "authors": "Zhenyu Zhang, Zhichao Cao",
+      "abstract": "Tokenization maps UTF-8 text to the token IDs consumed by LLM systems, from corpus pipelines to prefix-aware routers, token-indexed KV caches, and long-context prefill. Because routers and KV caches hash these IDs, a tokenizer must be bit-for-bit exact, sustain corpus-scale throughput, and encode megabyte prompts quickly. Existing tokenizers miss this triad: fast CPU engines saturate host memory channels, keep unbounded per-worker caches, and take milliseconds on megabyte prompts, while prior GPU tokenizers either alter regex splitting (changing IDs) or run slower than CPUs because hits and looping misses share lockstep warps. We present SieveTok, a stateless, bit-for-bit exact GPU tokenizer serving bulk batches and low-latency requests side by side. SieveTok builds on two observations: over 90% of regex-split pieces are already single vocabulary tokens found in one lookup, and skipping merges makes a GPU tokenize text three times faster than PCIe can feed it, leaving two-thirds of its SMs free for online requests. SieveTok splits text with bit-parallel regex masks, resolves hits in one offline-verified L2 lookup, deduplicates misses per batch for length-grouped warp merges, and harvests feed-idle SMs into request lanes isolated across SMs, work queues, and copy engines. SieveTok matches plain-text reference IDs bit-for-bit across six BPE families. Its kernels exceed 100 GB/s on modern GPUs (13.5-19.5x faster than the prior exact GPU kernel across seven GPU models), with sub-millisecond median latency up to 1 MiB prompts. An eight-GPU server delivers 195-326 GB/s (42-71 billion tokens/s) host-to-host (8.1-13.5x a 128-core CPU node), while isolated request lanes on one GPU serve ~40,000 4 KiB requests/s at sub-millisecond p99 beside a full-rate batch stream.",
+      "url": "https://arxiv.org/abs/2612.28884",
+      "source": "arxiv",
+      "published": "2026-12-18",
+      "discovered_at": "2026-12-20",
+      "source_type": "paper",
+      "source_detail": "",
+      "track_hints": [],
+      "retrieval_meta": {
+        "category": "cs.CL",
+        "categories": [
+          "cs.DC",
+          "cs.CL",
+          "cs.LG",
+          "cs.PF"
+        ],
+        "fetch_method": "arxiv_oai",
+        "announced": "2026-12-18",
+        "created": "2026-12-18"
+      },
+      "scores": {
+        "business_relevance": 4,
+        "technical_novelty": 4,
+        "practicality": 4,
+        "evidence_quality": 5,
+        "timeliness": 5
+      },
+      "total_score": 4.2,
+      "preference_bonus": 0.1,
+      "adjusted_score": 4.3,
+      "track_fit": "core",
+      "rank": 3,
+      "company": [
+        "Arizona State University"
+      ],
+      "summary": "分词把文本转成大模型使用的 token 编号，前缀路由和按 token 索引的 KV 缓存都会对这些编号做哈希，所以分词结果必须逐位一致，还要兼顾批量吞吐和长提示的延迟。已有的 GPU 分词器要么改变正则切分从而改变 token 编号，要么因为命中和未命中词表的处理混在同一批线程里而比 CPU 还慢。SieveTok 利用一个观察，超过 90% 的切分片段本身就是词表中的单个 token，一次查表即可得到。它用离线验证过的查表快速处理这些片段，未命中的片段再按长度分组做合并。它在六种生产用的 BPE 分词上与参考结果逐位一致，比此前结果一致的 GPU 内核快 13.5 到 19.5 倍。==先用查表处理大多数无需合并的片段，GPU 分词可以既保持结果完全一致，又获得高吞吐==。",
+      "key_insight": "",
+      "card_status": "done",
+      "company_logos": [
+        {
+          "name": "Arizona State University",
+          "logo": "logos/arizona-state-university.png",
+          "hue": 110
+        }
+      ]
+    },
+    {
+      "id": "arxiv:2612.29390",
+      "title": "Prefix-Cache Thrashing: Stability Limits and Admission Control in LLM Agent Serving",
+      "authors": "Akshat Valse, Mahdi Samani, Ali Jannesari",
+      "abstract": "Multi-turn LLM agents resend growing contexts each turn, relying on GPU prefix caches to bypass redundant prefill. Above an engine's cache-disabled (all-miss) throughput, steady-state service requires high KV-cache hit rates. On SGLang and vLLM under FCFS scheduling above this rate, a 1-minute surge of 200 sessions triggered persistent KV-cache thrashing almost devoid of hits to run end (30/30 initial 7B/8B runs; 8/8 on a 48 GB A40), multiplying median session latency by at least $20.8$-$35.4\\times$ where reached and uncached prefill tokens by $9.5$-$25.9\\times$. Spreading those 200 sessions over 10 or 30 minutes still collapsed throughput across A100 and A40 runs, and on 4-GPU TP4 32B all 8 surge runs lost hits (5 meeting its queue-growth rule), whereas baselines kept hits. In an FCFS/LRU queueing model, we prove the stability threshold equals all-miss capacity regardless of hit cost: below it follow-ups hit; above it hits cease and queues grow linearly. Fine post-surge cuts on SGLang localize the received-load recovery boundary to $1.0055\\times$ the all-miss rate ($[0.9709, 1.0371]$), matching $1.019$ from measured deep-queue speed. Bounding concurrent sessions prevented thrashing via lossless queuing (30/30 runs) or shedding, and a mid-overload pausing cap restored hits across A100, A40, and 4/4 TP4 32B runs, while shedding and parking yielded higher on-time goodput. Under processor sharing in the model, a pool-sized non-pausing cap $n^*$ eliminates collapse at all rates and stabilizes queues below a closed-form rate. Across four A100 replicas, load-aware escape routing cascaded a 400-session surge to all 4 replicas (3/3), inflating median latency $13.7\\times$ and uncached prefill $7.8\\times$ over per-replica caps that kept hits cluster-wide (3/3); in our $R$-replica model, pooled per-replica $n^*$ gating eliminates collapse at all rates.",
+      "url": "https://arxiv.org/abs/2612.29390",
+      "source": "arxiv",
+      "published": "2026-12-18",
+      "discovered_at": "2026-12-20",
+      "source_type": "paper",
+      "source_detail": "",
+      "track_hints": [],
+      "retrieval_meta": {
+        "category": "cs.LG",
+        "categories": [
+          "cs.LG",
+          "cs.DC",
+          "cs.PF"
+        ],
+        "fetch_method": "arxiv_oai",
+        "announced": "2026-12-18",
+        "created": "2026-12-18"
+      },
+      "scores": {
+        "business_relevance": 4,
+        "technical_novelty": 4,
+        "practicality": 4,
+        "evidence_quality": 5,
+        "timeliness": 5
+      },
+      "total_score": 4.2,
+      "preference_bonus": 0.1,
+      "adjusted_score": 4.3,
+      "track_fit": "core",
+      "rank": 4,
+      "company": [
+        "Iowa State University"
+      ],
+      "summary": "多轮智能体每轮都会重新发送越来越长的上下文，依靠 GPU 前缀缓存省去重复的预填充计算。作者发现，当负载超过引擎关闭缓存时的吞吐后，一次持续一分钟、新增 200 个会话的流量高峰，会引发持续到结束的 KV 缓存抖动，缓存几乎不再命中。在 SGLang 和 vLLM 上，初始的 7B 和 8B 模型 30 次运行全部出现这种情况，会话延迟中位数至少增加 20.8 到 35.4 倍。作者在排队模型中证明，稳定阈值就等于关闭缓存时的处理能力。限制并发会话数可以避免抖动，过载中途再加并发上限也能恢复缓存命中。==前缀缓存让服务能承受的负载有上限，超过之后高峰可能让缓存长期失效，需要用准入控制限制并发会话==。",
+      "key_insight": "",
+      "card_status": "done",
+      "company_logos": [
+        {
+          "name": "Iowa State University",
+          "logo": "logos/iowa-state-university.png",
+          "hue": 246
+        }
+      ]
+    },
+    {
+      "id": "arxiv:2612.27585",
+      "title": "Torn, Stale, or Exposed: What Vector Indexes Show When Wikipedia Edits Arrive Late or Are Undone",
+      "authors": "Panhapiseth Lim, Lynette Osako, Rajan Yadav, Priyanka Kumar",
+      "abstract": "A retrieval-augmented generation (RAG) system answers questions from passages, called chunks, stored in a vector index. When a document's revisions reach the index late, twice or out of order, readers may see a torn page that mixes two revisions, an older, stale page, or an exposed edit that a later edit undoes. We replay 120,186 real revisions of 535 Wikipedia articles with simulated delays and check what a Qdrant vector database holds against the true history, measuring wrong pages on the first 1GB of text, and storage up to 10 GB. Overwriting chunks by position, or deleting old chunks in the order revisions finish processing, leaves pages that stay wrong. Applying whole revisions in edit order shows the right page in over 99% of reads at random times, and undone edits cause nearly all remaining errors. Holding each revision for 10 minutes cuts the share of undone revisions ever served from 90.8% to 53.9%, yet 99.4% of their total served time remains. Our design, ChronoStream-RAG, combines known methods. Recording which revisions contain each chunk keeps a full history in 44,613 index vectors on the first 1 GB, against 1,485,062 for full copies. Keeping two revisions in the index and older ones in an archive needs 29,504 vectors, near the 29,191 of a current-only index. Publishing each update all at once removed every torn page under concurrent readers but more than halved indexing speed. On a small question set, torn pages lower the accuracy of three answer models.",
+      "url": "https://arxiv.org/abs/2612.27585",
+      "source": "arxiv",
+      "published": "2026-12-18",
+      "discovered_at": "2026-12-20",
+      "source_type": "paper",
+      "source_detail": "",
+      "track_hints": [],
+      "retrieval_meta": {
+        "category": "cs.IR",
+        "categories": [
+          "cs.IR",
+          "cs.AI"
+        ],
+        "fetch_method": "arxiv_oai",
+        "announced": "2026-12-18",
+        "created": "2026-12-18"
+      },
+      "scores": {
+        "business_relevance": 5,
+        "technical_novelty": 3,
+        "practicality": 4,
+        "evidence_quality": 4,
+        "timeliness": 5
+      },
+      "total_score": 4.15,
+      "preference_bonus": 0.1,
+      "adjusted_score": 4.25,
+      "track_fit": "core",
+      "rank": 5,
+      "company": [
+        "UT Permian Basin"
+      ],
+      "summary": "RAG 系统从向量索引中的文本块回答问题，当文档修订延迟到达、重复到达或乱序到达时，读者可能看到混合两个版本的页面、过时的旧页面，或后来被撤销的编辑。作者重放了 535 篇维基百科文章的 120,186 个真实修订，模拟延迟，并对照真实历史检查 Qdrant 中的内容。按位置覆盖文本块，或按修订处理完成的顺序删除旧块，都会留下一直错误的页面。按编辑顺序整体应用修订，在随机时间读取时超过 99% 的情况下显示正确页面。把每个修订保留 10 分钟，能减少被展示过的已撤销修订比例，但这些修订被展示的总时长几乎没有减少。==索引更新要按编辑顺序整体应用修订，否则延迟和乱序的更新会让检索结果长时间出错==。",
+      "key_insight": "",
+      "card_status": "done",
+      "company_logos": [
+        {
+          "name": "UT Permian Basin",
+          "logo": null,
+          "hue": 87
+        }
+      ]
+    },
+    {
+      "id": "arxiv:2612.28716",
+      "title": "TwinCore: Native-Exact Heterogeneous CPU-GPU Serving for Memory-Constrained MoE Models",
+      "authors": "Can Xiao, Kangda Cui, Renpeng Zhang, Huage Deng, Bo Jiang, Lei Wang",
+      "abstract": "Offloading cold experts of Mixture-of-Experts (MoE) models to the CPU avoids PCIe transfers under tight VRAM budgets, yet standard CPU kernels differ subtly from GPU Tensor Core math, altering greedy trajectories and invalidating cached GPU prefixes. We ask whether a CPU can run cold experts at serving speed while matching a deployed GPU's pre-sampling logits bit-for-bit. We present TwinCore, which maps output channels onto AVX2 lanes to mirror native Tensor Core and fused-activation arithmetic, shares one host weight layout with the GPU to avoid duplication and repacking, and pairs an eligibility gate with in-place GPU recovery under the VRAM cap. On Qwen4-35B-A3B-FP8 and the BF16 text thinker of Qwen3-Omni-30B-A3B-Instruct, TwinCore matches native logits bit-for-bit on every eligible step. At batch 16 (15 GiB, FP8), it reaches 156.1 tok/s (2.10x over GPU staging), retains 97.8% of conventional hybrid throughput (159.7 tok/s), and improves online serving throughput (+45.78% median); on BF16 (23 GiB), it reaches 2.34x over staging. On shared-pool vLLM multi-turn chat (BF16, batch 8), TwinCore raises prefix reuse from 114 to 272 tokens/request, cutting time to first visible token by 41.81% (1.72x first-token throughput). End-to-end cache gains rely on shared native prefix pools and deterministic reference execution.",
+      "url": "https://arxiv.org/abs/2612.28716",
+      "source": "arxiv",
+      "published": "2026-12-18",
+      "discovered_at": "2026-12-20",
+      "source_type": "paper",
+      "source_detail": "",
+      "track_hints": [],
+      "retrieval_meta": {
+        "category": "cs.LG",
+        "categories": [
+          "cs.DC",
+          "cs.AR",
+          "cs.LG"
+        ],
+        "fetch_method": "arxiv_oai",
+        "announced": "2026-12-18",
+        "created": "2026-12-18"
+      },
+      "scores": {
+        "business_relevance": 4,
+        "technical_novelty": 4,
+        "practicality": 4,
+        "evidence_quality": 4,
+        "timeliness": 5
+      },
+      "total_score": 4.1,
+      "preference_bonus": 0.1,
+      "adjusted_score": 4.2,
+      "track_fit": "core",
+      "rank": 6,
+      "company": [
+        "Beihang University",
+        "Tencent"
+      ],
+      "summary": "显存紧张时，把混合专家模型中不常用的专家放到 CPU 上计算，可以避免 PCIe 传输，但普通 CPU 内核与 GPU 张量核心的运算有细微差别，会改变贪心解码的轨迹，使已缓存的 GPU 前缀失效。TwinCore 把输出通道映射到 AVX2 通道上，模拟 GPU 原生的张量核心和融合激活运算，目标是让 CPU 计算冷专家时，采样前的 logits 与 GPU 逐位一致。在两个测试模型上，所有符合条件的步骤都做到了逐位一致。在 FP8 模型、批大小 16 时，它的吞吐是 GPU 暂存方案的 2.10 倍。在共享前缀池的多轮对话中，每个请求复用的前缀从 114 个 token 增加到 272 个。==CPU 接管冷专家时保持与 GPU 逐位一致，才能保住前缀缓存带来的收益==。",
+      "key_insight": "",
+      "card_status": "done",
+      "company_logos": [
+        {
+          "name": "Beihang University",
+          "logo": "logos/beihang.png",
+          "hue": 112
+        },
+        {
+          "name": "Tencent",
+          "logo": "logos/tencent.png",
+          "hue": 301
+        }
+      ]
+    },
+    {
+      "id": "arxiv:2612.28028",
+      "title": "Weir: Elastic Serving of Test-Time Search under Quality-Aware SLOs",
+      "authors": "Sukmin Cho, Seungjae Lim, Sangjin Choi, Hyunsu Ye, Wooseok Gwak, Sumin Lee, Youngjin Kwon",
+      "abstract": "Test-time search improves an LLM's answers by running many units, each generating and judging a candidate step or solution, and aggregating completed solutions into a final answer. A larger search budget answers correctly more often but takes longer. Under a quality-aware SLO requiring correct answers by a deadline, no fixed budget fits every load. Larger budgets can improve accuracy at light load but miss deadlines at high load. Existing systems for test-time search set each search's budget without regard to the load. We present Weir, a practical serving layer that adapts every search's budget as the load changes, without changing the search program or the serving engine. As the load rises, Weir cuts each search by its program's own ranking of its units, without using judge scores as values or offline labeled calibration. It evaluates cuts by fidelity, the overlap between served answer distributions and those of the program running alone. A served answer can turn wrong only where it departs from the program's own; thus the SLO attainment that load can cost is at most the share of answers that change. Across four search programs and six policy--judge pairs, Weir attains up to twice the SLO attainment of existing systems under load and serves programs they do not support. Under time-varying load, Weir exceeds the best fixed budget in hindsight by 1.7 points when the rate changes (95% CI: 0.0 to 3.3). When the work per request changes, it gains 2.2 points (0.6 to 3.7).",
+      "url": "https://arxiv.org/abs/2612.28028",
+      "source": "arxiv",
+      "published": "2026-12-18",
+      "discovered_at": "2026-12-20",
+      "source_type": "paper",
+      "source_detail": "",
+      "track_hints": [],
+      "retrieval_meta": {
+        "category": "cs.CL",
+        "categories": [
+          "cs.OS",
+          "cs.CL"
+        ],
+        "fetch_method": "arxiv_oai",
+        "announced": "2026-12-18",
+        "created": "2026-12-18"
+      },
+      "scores": {
+        "business_relevance": 4,
+        "technical_novelty": 4,
+        "practicality": 4,
+        "evidence_quality": 4,
+        "timeliness": 5
+      },
+      "total_score": 4.1,
+      "preference_bonus": 0.1,
+      "adjusted_score": 4.2,
+      "track_fit": "core",
+      "rank": 7,
+      "company": [
+        "KAIST",
+        "Georgia Tech"
+      ],
+      "summary": "测试时搜索通过生成并评判多个候选步骤或解，再汇总成最终答案来提高大模型的正确率，搜索预算越大，答对的机会越多，耗时也越长。如果服务目标要求在截止时间前给出正确答案，固定预算无法适应所有负载，预算大时轻负载下更准，高负载下却会超时。现有系统给每次搜索设定预算时不考虑负载。Weir 在不改变搜索程序和服务引擎的情况下，随负载调整每次搜索的预算。负载升高时，它按搜索程序自己对搜索单元的排序来削减预算，不把评判分数当作价值，也不需要离线标注校准。在负载下，Weir 达到服务目标的比例最高可达现有系统的两倍。==按负载动态削减搜索预算，比固定预算更能在高负载下按时给出正确答案==。",
+      "key_insight": "",
+      "card_status": "done",
+      "company_logos": [
+        {
+          "name": "KAIST",
+          "logo": "logos/kaist.png",
+          "hue": 133
+        },
+        {
+          "name": "Georgia Tech",
+          "logo": "logos/gatech.png",
+          "hue": 211
+        }
+      ]
+    },
+    {
+      "id": "blog_rss:nvidia_developer_blog:https://developer.nvidia.com/blog/run-any-inference-engine-in-its-own-container-with-a-more-modular-dynamo",
+      "title": "Run Any Inference Engine in Its Own Container with a More Modular Dynamo",
+      "authors": "Alec Flowers, Tanmay Verma, Julien Darve, Ria Jain, Jamie Li",
+      "abstract": "<img alt=\"\" class=\"webfeedsFeaturedVisual wp-post-image\" height=\"432\" src=\"https://developer-blogs.nvidia.com/wp-content/uploads/2026/12/dynamo-crop-768x432.png\" style=\"display: block; margin-bottom: 5px; clear: both;\" title=\"dynamo crop\" width=\"768\" />An optimization in vLLM, SGLang, or NVIDIA TensorRT-LLM can help the same GPUs generate more tokens per second. How much of that gain reaches users depends on...",
+      "url": "https://developer.nvidia.com/blog/run-any-inference-engine-in-its-own-container-with-a-more-modular-dynamo/",
+      "source": "blog_rss",
+      "published": "2026-12-18",
+      "discovered_at": "2026-12-20",
+      "source_type": "blog",
+      "source_detail": "nvidia_developer_blog",
+      "track_hints": [],
+      "retrieval_meta": {},
+      "scores": {
+        "business_relevance": 4,
+        "technical_novelty": 3,
+        "practicality": 5,
+        "evidence_quality": 3,
+        "timeliness": 5
+      },
+      "total_score": 4.0,
+      "preference_bonus": 0.1,
+      "adjusted_score": 4.1,
+      "track_fit": "core",
+      "rank": 8,
+      "company": [
+        "NVIDIA"
+      ],
+      "summary": "推理服务框架和上层的调度组件常常绑在一起部署，升级其中一个会影响另一个，出问题时也难以分清是哪一层的故障。NVIDIA Dynamo 1.8.0 提供了一种边车部署方式，在 Kubernetes 的同一个 Pod 里与未修改的推理引擎容器并行运行。边车通过稳定、带版本的 gRPC 接口与 vLLM、SGLang 和 TensorRT-LLM 通信，把引擎注册到 Dynamo 的服务发现中，并转发请求，不依赖引擎内部实现。边车用 Rust 编写，去掉了请求路径上 Python 全局解释器锁的瓶颈，使 token 流式输出能扩展到多个 CPU 核。在 GB200 NVL72 的 AgentX 基准高并发测试中，边车比进程内后端多输出 20% 的 token，每个请求只增加 2 毫秒延迟。==把调度组件和推理引擎放进独立容器，可以分别升级和排查故障，同时保持较高的吞吐==。",
+      "key_insight": "",
+      "card_status": "done",
+      "company_logos": [
+        {
+          "name": "NVIDIA",
+          "logo": "logos/nvidia.png",
+          "hue": 277
+        }
+      ]
+    },
+    {
+      "id": "arxiv:2612.22271",
+      "title": "Plan Before You Deploy: Simulating KV-Cache Management in LLM Serving",
+      "authors": "Sheng Xiang, Zihe Wei, Longbin Lai, Dawei Cheng, Zhengping Qian, Ying Zhang",
+      "abstract": "Large language model (LLM) serving deployments jointly involve scheduling, parallelism, KV cache management, and speculation, with optimal settings sensitive to workload, hardware, and HBM KV spilling. Empirical tuning demands long-term dedicated cluster reservations, while existing simulators suffer from fundamental computation-model mismatches: operator-level methods sum isolated operator latencies even though production engines fuse kernels into CUDA graph launches, and coarse-grained serving simulators neglect cross-tier KV data movement. We introduce TierSim, a KV-cache-native execution simulator that treats cache state as core execution state instead of a naive bandwidth term. TierSim models individual cache blocks as first-class objects aligned to recorded CUDA graph timelines, tracks blocks via versioned handles, orchestrates block migration across contended memory tiers with standardized primitives, synchronizes compute stages through hyperedge barriers over required blocks, and maintains an address-stability invariant distinguishing when block relocation invalidates captured graphs versus when a virtual-memory-decoupled runtime preserves graph validity. Prefill and decode timings are sourced from traces of fused kernel launches, guaranteeing shape-level matching between simulated and measured step latency. TierSim integrates continuous batching, expert parallelism, analytical pipeline scheduling, prefill-decode disaggregation with KV transfer, multi-tier caching over HBM, DRAM, and SSD, and speculative decoding inside one unified simulation loop. Evaluated on Ampere and Hopper GPUs, TierSim delivers superior request latency prediction accuracy relative to prior simulators. Further, TierSim recovers the exhaustively optimal serving configuration with vastly lower search cost. We plan to release the simulator, experiment scripts, and profiling data after publication.",
+      "url": "https://arxiv.org/abs/2612.22271",
+      "published": "2026-12-14",
+      "discovered_at": "2026-12-21",
+      "source": "web_search",
+      "scores": {
+        "business_relevance": 4,
+        "technical_novelty": 4,
+        "practicality": 3,
+        "evidence_quality": 4,
+        "timeliness": 4
+      },
+      "total_score": 3.75,
+      "preference_bonus": 0.05,
+      "adjusted_score": 3.8,
+      "track_fit": "core",
+      "rank": 9,
+      "company": [
+        "Tongji University",
+        "Alibaba",
+        "Zhejiang Gongshang University"
+      ],
+      "summary": "部署大模型服务要同时选择调度器、并行策略、KV 缓存策略和投机深度，最优配置取决于负载、硬件以及 KV 缓存溢出显存的程度。靠实测调参可能要占用集群数周，而已有模拟方法常常模拟了错误的计算单位。解析模型和算子级模型把单个算子的延迟相加，而推理引擎会把它们融合成一次 CUDA 图启动，服务模拟器的计算模型也较粗，忽略跨存储层级的 KV 搬移。TierSim 把缓存状态当作执行状态的一部分，每个缓存块都是独立对象，并与捕获的 CUDA 图执行时间线同步。在 Ampere 和 Hopper GPU 上，它预测请求延迟比现有模拟器更准，在部署配置搜索中，负载变化时仍能保持配置的排序。==上线前用考虑缓存状态的模拟比较部署配置，可以少占用真实集群==。",
+      "key_insight": "",
+      "card_status": "done",
+      "company_logos": [
+        {
+          "name": "Tongji University",
+          "logo": null,
+          "hue": 289
+        },
+        {
+          "name": "Alibaba",
+          "logo": "logos/alibaba.png",
+          "hue": 324
+        },
+        {
+          "name": "Zhejiang Gongshang University",
+          "logo": null,
+          "hue": 140
+        }
+      ]
+    },
+    {
+      "id": "arxiv:2612.22447",
+      "title": "BOLT-KV: Rethinking KV Movement in Confidential LLM Serving",
+      "authors": "Tsubasa Takahashi, Shumpei Shiina, Haruka Takahashi, Takuya Hayashi",
+      "abstract": "Large language model (LLM) serving moves key-value (KV) caches between GPU and CPU memory to support long contexts and concurrent requests. While one request's cache moves in the background, other requests rely on small CPU--GPU transfers to continue decoding. Confidential computing (CC) protects data during execution and CPU--GPU communication, but can reduce transfer concurrency. On an H100 GPU with CC enabled, background KV movement reduces vLLM decoding throughput by roughly 30% relative to no movement, while the same background transfer workload leaves a non-CC comparison system near baseline. We identify two CC-associated interference modes: CUDA's legacy default stream can delay otherwise unrelated foreground operations, and bulk transfers can delay small transfers in the same direction even on separate streams. Foreground delay closely follows the time remaining until the active transfer completes, and stream isolation can shift the bottleneck to output readback. We present BOLT-KV, which removes avoidable legacy-stream coupling and divides selected KV movement into separately submitted, byte-bounded chunks. The resulting boundaries create opportunities for foreground work while preserving transfer order and completion dependencies. During GPU-to-CPU KV movement, BOLT-KV raises SGLang throughput from 78.5% to 99.7% of its no-movement baseline and reduces p99 inter-token latency from 101 to 8ms. On vLLM's KV-store backend, throughput rises from 80.1% to 88.5% of its no-movement baseline, while p99 latency falls from 74 to 41ms. BOLT-KV also reduces foreground disruption during the CPU-to-GPU KV restoration transfers, allowing protected KV movement to coexist more effectively with latency-sensitive confidential serving.",
+      "url": "https://arxiv.org/abs/2612.22447",
+      "published": "2026-12-14",
+      "discovered_at": "2026-12-21",
+      "source": "web_search",
+      "scores": {
+        "business_relevance": 3,
+        "technical_novelty": 4,
+        "practicality": 4,
+        "evidence_quality": 4,
+        "timeliness": 4
+      },
+      "total_score": 3.7,
+      "preference_bonus": 0.05,
+      "adjusted_score": 3.75,
+      "track_fit": "core",
+      "rank": 10,
+      "company": [
+        "Acompany"
+      ],
+      "summary": "大模型服务会在 GPU 和 CPU 内存间搬移 KV 缓存，以支持长上下文和并发。一个请求的缓存在后台搬移时，其他请求仍要靠小的 CPU 与 GPU 传输继续解码。机密计算保护执行和传输中的数据，但可能降低传输并发。在开启机密计算的 H100 上，后台 KV 搬移使 vLLM 解码吞吐比不搬移时下降约 30%，而不开启机密计算的对照系统基本保持原有水平。作者发现，默认流可能拖慢无关的前台操作，大块传输也会延迟同方向的小传输。BOLT-KV 去掉可避免的默认流耦合，并把部分 KV 搬移拆成按字节数限定的多次提交。在 SGLang 上，GPU 向 CPU 搬移 KV 时，吞吐从无搬移基线的 78.5% 升到 99.7%。==机密计算下，后台缓存搬移会拖慢前台解码，拆分传输并解除流耦合可以减轻干扰==。",
+      "key_insight": "",
+      "card_status": "done",
+      "company_logos": [
+        {
+          "name": "Acompany",
+          "logo": null,
+          "hue": 42
+        }
+      ]
+    }
+  ],
+  "code_projects": [
+    {
+      "id": "github:bonellisystems/DeepSeek-V4.1-1214-Flash-Pico-4x-DGX-Spark",
+      "title": "DeepSeek-V4.1-1214-Flash-Pico-4x-DGX-Spark: 552B DeepSeek-V4.1-Flash-1214 (100% stock weights, 1M ctx) on 4x NVIDIA DGX Spark (Pico v2): 2,483 tok/s OFF / 1,925 ON MAX SLO, 18.4K pk / 16.4K @ 1M prefill, 91.60 live IQ v1, 10K chaos pass",
+      "authors": "bonellisystems",
+      "abstract": "552B DeepSeek-V4.1-Flash-1214 (100% stock weights, 1M ctx) on 4x NVIDIA DGX Spark (Pico v2): 2,483 tok/s OFF / 1,925 ON MAX SLO, 18.4K pk / 16.4K @ 1M prefill, 91.60 live IQ v1, 10K chaos pass",
+      "url": "https://github.com/bonellisystems/DeepSeek-V4.1-1214-Flash-Pico-4x-DGX-Spark",
+      "source": "github",
+      "published": "2026-12-15",
+      "discovered_at": "2026-12-20",
+      "source_type": "code",
+      "source_detail": "github_trending",
+      "track_hints": [],
+      "retrieval_meta": {
+        "full_name": "bonellisystems/DeepSeek-V4.1-1214-Flash-Pico-4x-DGX-Spark",
+        "owner": "bonellisystems",
+        "description": "552B DeepSeek-V4.1-Flash-1214 (100% stock weights, 1M ctx) on 4x NVIDIA DGX Spark (Pico v2): 2,483 tok/s OFF / 1,925 ON MAX SLO, 18.4K pk / 16.4K @ 1M prefill, 91.60 live IQ v1, 10K chaos pass",
+        "created_at": "2026-12-15T18:02:11Z",
+        "updated_at": "2026-12-20",
+        "pushed_at": "2026-12-20",
+        "stargazers_count": 17,
+        "language": "Python",
+        "topics": []
+      },
+      "description": "552B DeepSeek-V4.1-Flash-1214 (100% stock weights, 1M ctx) on 4x NVIDIA DGX Spark (Pico v2): 2,483 tok/s OFF / 1,925 ON MAX SLO, 18.4K pk / 16.4K @ 1M prefill, 91.60 live IQ v1, 10K chaos pass",
+      "language": "Python",
+      "stars": 17,
+      "created_at": "2026-12-15",
+      "rank": 1
+    },
+    {
+      "id": "github:Quillotaku/SoloSubs",
+      "title": "SoloSubs: A self-hosted dashboard that shows every new video from the YouTube channels you follow, newest first, grouped by day: no recommendations, no ranking, no algorithm. The dashboard does not play videos. You pick a video, then either send it to TV or open it on the browser/app.",
+      "authors": "Quillotaku",
+      "abstract": "A self-hosted dashboard that shows every new video from the YouTube channels you follow, newest first, grouped by day: no recommendations, no ranking, no algorithm. The dashboard does not play videos. You pick a video, then either send it to TV or open it on the browser/app.",
+      "url": "https://github.com/Quillotaku/SoloSubs",
+      "source": "github",
+      "published": "2026-12-19",
+      "discovered_at": "2026-12-20",
+      "source_type": "code",
+      "source_detail": "github_trending",
+      "track_hints": [],
+      "retrieval_meta": {
+        "full_name": "Quillotaku/SoloSubs",
+        "owner": "Quillotaku",
+        "description": "A self-hosted dashboard that shows every new video from the YouTube channels you follow, newest first, grouped by day: no recommendations, no ranking, no algorithm. The dashboard does not play videos. You pick a video, then either send it to TV or open it on the browser/app.",
+        "created_at": "2026-12-19T10:30:12Z",
+        "updated_at": "2026-12-20",
+        "pushed_at": "2026-12-19",
+        "stargazers_count": 7,
+        "language": "TypeScript",
+        "topics": []
+      },
+      "description": "A self-hosted dashboard that shows every new video from the YouTube channels you follow, newest first, grouped by day: no recommendations, no ranking, no algorithm. The dashboard does not play videos. You pick a video, then either send it to TV or open it on the browser/app.",
+      "language": "TypeScript",
+      "stars": 7,
+      "created_at": "2026-12-19",
+      "rank": 2
+    },
+    {
+      "id": "github:TKasperczyk/jarvis-arc",
+      "title": "jarvis-arc: ESP32-S3 voice & USB Windows overtake firmware + OpenAI Skydive protocol research and WebRTC tooling",
+      "authors": "TKasperczyk",
+      "abstract": "ESP32-S3 voice & USB Windows overtake firmware + OpenAI Skydive protocol research and WebRTC tooling",
+      "url": "https://github.com/TKasperczyk/jarvis-arc",
+      "source": "github",
+      "published": "2026-12-16",
+      "discovered_at": "2026-12-20",
+      "source_type": "code",
+      "source_detail": "github_trending",
+      "track_hints": [],
+      "retrieval_meta": {
+        "full_name": "TKasperczyk/jarvis-arc",
+        "owner": "TKasperczyk",
+        "description": "ESP32-S3 voice & USB Windows overtake firmware + OpenAI Skydive protocol research and WebRTC tooling",
+        "created_at": "2026-12-16T17:27:52Z",
+        "updated_at": "2026-12-20",
+        "pushed_at": "2026-12-16",
+        "stargazers_count": 247,
+        "language": "C",
+        "topics": []
+      },
+      "description": "ESP32-S3 voice & USB Windows overtake firmware + OpenAI Skydive protocol research and WebRTC tooling",
+      "language": "C",
+      "stars": 247,
+      "created_at": "2026-12-16",
+      "rank": 3
+    },
+    {
+      "id": "hf_model:internlm/Sage-Decision-1.5-4B",
+      "title": "internlm/Sage-Decision-1.5-4B",
+      "authors": "internlm",
+      "description": "pipeline: image-text-to-text; tags: transformers, safetensors, qwen3_5, image-text-to-text, decision-making, multimodal, structured-prediction, conversational",
+      "abstract": "pipeline: image-text-to-text; tags: transformers, safetensors, qwen3_5, image-text-to-text, decision-making, multimodal, structured-prediction, conversational",
+      "url": "https://huggingface.co/internlm/Sage-Decision-1.5-4B",
+      "source": "huggingface",
+      "source_type": "code",
+      "source_detail": "huggingface_model",
+      "stars": 7,
+      "language": "model",
+      "created_at": "2026-12-15",
+      "updated_at": "2026-12-16",
+      "published": "2026-12-15",
+      "discovered_at": "2026-12-20",
+      "retrieval_meta": {
+        "repo_type": "model",
+        "repo_id": "internlm/Sage-Decision-1.5-4B",
+        "likes": 7,
+        "downloads": 1180,
+        "pipeline_tag": "image-text-to-text",
+        "tags": [
+          "transformers",
+          "safetensors",
+          "qwen3_5",
+          "image-text-to-text",
+          "decision-making",
+          "multimodal",
+          "structured-prediction",
+          "conversational",
+          "base_model:Qwen/Qwen3.5-4B",
+          "base_model:finetune:Qwen/Qwen3.5-4B",
+          "license:apache-2.0",
+          "endpoints_compatible",
+          "region:us"
+        ],
+        "created_at": "2026-12-15T08:53:13.000Z",
+        "last_modified": "2026-12-16T02:54:17.000Z"
+      },
+      "rank": 4
+    },
+    {
+      "id": "hf_model:internlm/Sage-Decision-1.5-27B",
+      "title": "internlm/Sage-Decision-1.5-27B",
+      "authors": "internlm",
+      "description": "pipeline: image-text-to-text; tags: transformers, safetensors, qwen3_5, image-text-to-text, decision-making, multimodal, structured-prediction, conversational",
+      "abstract": "pipeline: image-text-to-text; tags: transformers, safetensors, qwen3_5, image-text-to-text, decision-making, multimodal, structured-prediction, conversational",
+      "url": "https://huggingface.co/internlm/Sage-Decision-1.5-27B",
+      "source": "huggingface",
+      "source_type": "code",
+      "source_detail": "huggingface_model",
+      "stars": 6,
+      "language": "model",
+      "created_at": "2026-12-15",
+      "updated_at": "2026-12-16",
+      "published": "2026-12-15",
+      "discovered_at": "2026-12-20",
+      "retrieval_meta": {
+        "repo_type": "model",
+        "repo_id": "internlm/Sage-Decision-1.5-27B",
+        "likes": 6,
+        "downloads": 1444,
+        "pipeline_tag": "image-text-to-text",
+        "tags": [
+          "transformers",
+          "safetensors",
+          "qwen3_5",
+          "image-text-to-text",
+          "decision-making",
+          "multimodal",
+          "structured-prediction",
+          "conversational",
+          "base_model:Qwen/Qwen3.8-27B",
+          "base_model:finetune:Qwen/Qwen3.8-27B",
+          "license:apache-2.0",
+          "endpoints_compatible",
+          "region:us"
+        ],
+        "created_at": "2026-12-15T08:53:15.000Z",
+        "last_modified": "2026-12-16T02:54:21.000Z"
+      },
+      "rank": 5
+    },
+    {
+      "id": "hf_dataset:internlm/Sage-Med-Preview-Eval-Data",
+      "title": "internlm/Sage-Med-Preview-Eval-Data",
+      "authors": "internlm",
+      "description": "Sage-Med-Preview Evaluation Results Sage-Med Team · Shanghai Artificial Intelligence Laboratory Model · Paper · Leaderboard · GitHub Overview This archive accompanies Sage-Med: Scaling Medical Multimodal Intelligence. The paper's results tables report Sage-Med-Preview (35B total ; tags: license:other, arxiv:2611.34575, region:us, medical, multimodal, evaluation, benchmark",
+      "abstract": "Sage-Med-Preview Evaluation Results Sage-Med Team · Shanghai Artificial Intelligence Laboratory Model · Paper · Leaderboard · GitHub Overview This archive accompanies Sage-Med: Scaling Medical Multimodal Intelligence. The paper's results tables report Sage-Med-Preview (35B total ; tags: license:other, arxiv:2611.34575, region:us, medical, multimodal, evaluation, benchmark",
+      "url": "https://huggingface.co/datasets/internlm/Sage-Med-Preview-Eval-Data",
+      "source": "huggingface",
+      "source_type": "code",
+      "source_detail": "huggingface_dataset",
+      "stars": 3,
+      "language": "dataset",
+      "created_at": "2026-12-10",
+      "updated_at": "2026-12-17",
+      "published": "2026-12-10",
+      "discovered_at": "2026-12-20",
+      "retrieval_meta": {
+        "repo_type": "dataset",
+        "repo_id": "internlm/Sage-Med-Preview-Eval-Data",
+        "likes": 3,
+        "downloads": 5588,
+        "pipeline_tag": "",
+        "tags": [
+          "license:other",
+          "arxiv:2611.34575",
+          "region:us",
+          "medical",
+          "multimodal",
+          "evaluation",
+          "benchmark"
+        ],
+        "created_at": "2026-12-10T13:41:28.000Z",
+        "last_modified": "2026-12-17T07:16:06.000Z"
+      },
+      "rank": 6
+    },
+    {
+      "id": "hf_model:internlm/Sage-Decision-1.5-9B",
+      "title": "internlm/Sage-Decision-1.5-9B",
+      "authors": "internlm",
+      "description": "pipeline: image-text-to-text; tags: transformers, safetensors, qwen3_5, image-text-to-text, decision-making, multimodal, structured-prediction, conversational",
+      "abstract": "pipeline: image-text-to-text; tags: transformers, safetensors, qwen3_5, image-text-to-text, decision-making, multimodal, structured-prediction, conversational",
+      "url": "https://huggingface.co/internlm/Sage-Decision-1.5-9B",
+      "source": "huggingface",
+      "source_type": "code",
+      "source_detail": "huggingface_model",
+      "stars": 2,
+      "language": "model",
+      "created_at": "2026-12-15",
+      "updated_at": "2026-12-16",
+      "published": "2026-12-15",
+      "discovered_at": "2026-12-20",
+      "retrieval_meta": {
+        "repo_type": "model",
+        "repo_id": "internlm/Sage-Decision-1.5-9B",
+        "likes": 2,
+        "downloads": 1024,
+        "pipeline_tag": "image-text-to-text",
+        "tags": [
+          "transformers",
+          "safetensors",
+          "qwen3_5",
+          "image-text-to-text",
+          "decision-making",
+          "multimodal",
+          "structured-prediction",
+          "conversational",
+          "base_model:Qwen/Qwen3.5-9B",
+          "base_model:finetune:Qwen/Qwen3.5-9B",
+          "license:apache-2.0",
+          "endpoints_compatible",
+          "region:us"
+        ],
+        "created_at": "2026-12-15T08:53:14.000Z",
+        "last_modified": "2026-12-16T02:54:19.000Z"
+      },
+      "rank": 7
+    },
+    {
+      "id": "hf_model:internlm/Sage-Decision-1.5-2B",
+      "title": "internlm/Sage-Decision-1.5-2B",
+      "authors": "internlm",
+      "description": "pipeline: image-text-to-text; tags: transformers, safetensors, qwen3_5, image-text-to-text, decision-making, multimodal, structured-prediction, conversational",
+      "abstract": "pipeline: image-text-to-text; tags: transformers, safetensors, qwen3_5, image-text-to-text, decision-making, multimodal, structured-prediction, conversational",
+      "url": "https://huggingface.co/internlm/Sage-Decision-1.5-2B",
+      "source": "huggingface",
+      "source_type": "code",
+      "source_detail": "huggingface_model",
+      "stars": 1,
+      "language": "model",
+      "created_at": "2026-12-15",
+      "updated_at": "2026-12-16",
+      "published": "2026-12-15",
+      "discovered_at": "2026-12-20",
+      "retrieval_meta": {
+        "repo_type": "model",
+        "repo_id": "internlm/Sage-Decision-1.5-2B",
+        "likes": 1,
+        "downloads": 491,
+        "pipeline_tag": "image-text-to-text",
+        "tags": [
+          "transformers",
+          "safetensors",
+          "qwen3_5",
+          "image-text-to-text",
+          "decision-making",
+          "multimodal",
+          "structured-prediction",
+          "conversational",
+          "base_model:Qwen/Qwen3.5-2B",
+          "base_model:finetune:Qwen/Qwen3.5-2B",
+          "license:apache-2.0",
+          "endpoints_compatible",
+          "region:us"
+        ],
+        "created_at": "2026-12-15T08:53:12.000Z",
+        "last_modified": "2026-12-16T02:54:14.000Z"
+      },
+      "rank": 8
+    }
+  ],
+  "warnings": [],
+  "scenario_status": "done",
+  "scenario_by": "grok-bot"
+}
