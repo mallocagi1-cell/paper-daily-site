@@ -318,7 +318,7 @@
     render();
     if (!replace) window.scrollTo(0, 0);
   }
-  // ---------- day report body (lead story + cards + other tracks + 开源雷达) ----------
+  // ---------- day report body (lead story + cards) ----------
   function paperAttrs(p, track) {
     return ["id", "title", "url", "track"].map(function (key) {
       const value = key === "track" ? track : key === "id" ? (p.id || p.paper_id || p.url || p.title) : p[key];
@@ -391,33 +391,8 @@
     );
   }
 
-  function renderCode(project) {
-    const rm = project.retrieval_meta && typeof project.retrieval_meta === "object" ? project.retrieval_meta : {};
-    const name = rm.full_name || project.title || project.name || "Untitled";
-    const desc = project.description || "";
-    const pid = String(project.id || "");
-    const src = project.source === "huggingface" || pid.indexOf("hf_") === 0 ? "HuggingFace" : "GitHub";
-    const bits = [project.language, project.stars != null ? "★ " + project.stars : "", project.created_at, src].filter(Boolean);
-    return '<a href="' + escapeHtml(project.url || "#") + '" target="_blank" rel="noopener" title="' + escapeHtml(desc) + '"><b>' +
-      escapeHtml(name) + '</b><span class="cd">' + escapeHtml(desc) + '</span><span class="foot">' + bits.map(escapeHtml).join(" · ") + "</span></a>";
-  }
-
-  function renderOther(r) {
-    const day = DATA.days[r.idx];
-    const meta = day.meta || {};
-    const others = r.tracks.filter(function (t) { return t !== r.track; });
-    if (!others.length) return "";
-    return TR('<div class="secT"><h3>其他赛道今日</h3><span>点击切换</span></div><div class="other">', '<div class="secT"><h3>Other tracks today</h3><span>Click to switch</span></div><div class="other">') +
-      others.map(function (t) {
-        const c = meta[t] && meta[t].papers_selected != null ? meta[t].papers_selected : "-";
-        return '<a class="ot ' + trackClass(t) + '" data-track="' + escapeHtml(t) + '" href="' + dayPath(r.date, t) + '"><b>' + escapeHtml(trackLabel(t)) +
-          "</b><div>" + escapeHtml(c) + '</div><span class="os">' + escapeHtml(TRACK_ZH[t] || "") + TR(" · 篇入选</span></a>", " papers</span></a>");
-      }).join("") + "</div>";
-  }
-
   function renderReportBody(report, r) {
     const papers = report.papers || [];
-    const projects = report.code_projects || [];
     const stats = report.stats || {};
     const track = r.track;
     let out = "";
@@ -425,14 +400,20 @@
     if (stats.papers_scored != null) st.push(TR("评分 ", "Scored ") + escapeHtml(stats.papers_scored) + TR(" 篇", ""));
     st.push(TR("入选 ", "selected ") + papers.length + TR(" 篇", ""));
     if (stats.score_max != null) st.push(TR("分数 ", "scores ") + fmt2(stats.score_min) + " – " + fmt2(stats.score_max));
-    out += TR('<p class="scen"><b>今日场景</b>', '<p class="scen"><b>Scenario</b>') + escapeHtml(report.scenario || "") + ' <span class="sc-stat">— ' + st.join(TR("，", ", ")) + "</span></p>";
-    if (papers.length > 1) {
-      out += TR('<details class="issue-toc"><summary>本期目录 · ', '<details class="issue-toc"><summary>In this issue · ') + papers.length + TR(" 篇</summary><ol>", " papers</summary><ol>") +
+    out += '<div class="daily-brief"><div class="scen" id="daily-scene"><b>' + TR("今日场景", "Today's scene") +
+      '</b><span class="scene-copy">' + escapeHtml(report.scenario || "") +
+      ' <span class="sc-stat">— ' + st.join(TR("，", ", ")) + '</span></span></div>' +
+      '<button type="button" class="scene-toggle" aria-controls="daily-scene" aria-expanded="false">' + TR("展开", "More") + '</button>';
+    if (papers.length > 3) {
+      out += '<button type="button" class="toc-toggle" aria-controls="daily-toc" aria-expanded="false">' +
+        TR("目录", "Contents") + ' (' + papers.length + ')</button>' +
+        '<div class="issue-toc" id="daily-toc" hidden><ol>' +
         papers.map(function (p, i) {
           return '<li><a class="outline-paper" href="#paper-' + escapeHtml(pidOf(p, i)) + '" title="' + escapeHtml(p.title) + '"><i>' +
             pad2(i + 1) + "</i><span>" + escapeHtml(p.title || "Untitled") + "</span></a></li>";
-        }).join("") + "</ol></details>";
+        }).join("") + "</ol></div>";
     }
+    out += "</div>";
     if (!papers.length) {
       out += TR('<div class="empty-state"><span class="icon">&#128237;</span><h3>本期无入选论文</h3><p>该方向当日没有入选论文。</p></div>', '<div class="empty-state"><span class="icon">&#128237;</span><h3>No papers selected</h3><p>No papers were selected for this track on this day.</p></div>');
     } else {
@@ -441,11 +422,6 @@
         out += TR('<div class="secT"><h3>今日其余入选</h3><span>', '<div class="secT"><h3>More picks today</h3><span>') + (papers.length - 1) + TR(" 篇 · 按综合排名</span></div>", " papers · by overall rank</span></div>") +
           '<div class="grid">' + papers.slice(1).map(function (p, i) { return renderCard(p, i + 1, track); }).join("") + "</div>";
       }
-    }
-    out += renderOther(r);
-    if (projects.length) {
-      out += TR('<div class="secT"><h3>开源雷达</h3><span>GitHub / HuggingFace 热门 · ', '<div class="secT"><h3>Open-source radar</h3><span>Trending on GitHub / HuggingFace · ') + projects.length + TR(" 个项目</span></div>", " projects</span></div>") +
-        '<div class="codes">' + projects.map(renderCode).join("") + "</div>";
     }
     return out;
   }
@@ -527,8 +503,7 @@
       TR('<button class="date-nav-btn" type="button" data-date-prev title="前一天 (更早)" aria-label="前一天"', '<button class="date-nav-btn" type="button" data-date-prev title="Previous day (older)" aria-label="Previous day"') + (r.idx >= n - 1 ? " disabled" : "") + ">&#8249;</button>" +
       '<div class="date-label" id="date-label" role="button" tabindex="0" aria-haspopup="listbox" aria-expanded="' +
       (state.pickerOpen ? "true" : "false") + TR('" title="往期：选择日期">', '" title="Archive: pick a date">') +
-      "<span>" + escapeHtml(r.date) + "</span>" +
-      '<span class="date-weekday">(' + escapeHtml(weekdayChinese(r.date)) + ")</span>" +
+      '<time datetime="' + escapeHtml(r.date) + '">' + escapeHtml(r.date.slice(5)) + "</time>" +
       '<span class="date-caret' + (state.pickerOpen ? " open" : "") + '">&#9660;</span>' +
       (r.idx === 0 ? TR('<span class="date-latest-tag">最新</span>', '<span class="date-latest-tag">Latest</span>') : "") + "</div>" +
       TR('<button class="date-nav-btn" type="button" data-date-next title="后一天 (更新)" aria-label="后一天"', '<button class="date-nav-btn" type="button" data-date-next title="Next day (newer)" aria-label="Next day"') + (r.idx <= 0 ? " disabled" : "") + ">&#8250;</button>" +
@@ -547,17 +522,22 @@
     const tabs = r.tracks.map(function (t) {
       const c = meta[t] && meta[t].papers_selected != null ? meta[t].papers_selected : "-";
       return '<a class="track-tab ' + trackClass(t) + (t === r.track ? " active" : "") + '" data-track="' + escapeHtml(t) +
-        '" href="' + dayPath(r.date, t) + '"' + trackTitle(t) + (t === r.track ? ' aria-current="page"' : "") + "><b>" + escapeHtml(trackLabel(t)) +
-        '</b><span class="rs">' + escapeHtml(TRACK_ZH[t] || "") + " · <em>" + escapeHtml(c) + TR("</em> 篇</span></a>", "</em> papers</span></a>");
+        '" href="' + dayPath(r.date, t) + '"' + trackTitle(t) + (t === r.track ? ' aria-current="page"' : "") + "><b>" +
+        escapeHtml(TR(TRACK_ZH[t] || trackLabel(t), trackLabel(t))) + '</b><em>' + escapeHtml(c) + '</em></a>';
     }).join("");
     main.innerHTML =
-      TR('<div class="issue-bar"><div class="ib-info"><b>第 ', '<div class="issue-bar"><div class="ib-info"><b>Issue ') + issueNo(r.idx) + TR(" 期</b> · ", "</b> · ") + escapeHtml(dateLine(r.date)) +
-      " · " + r.tracks.length + TR(" 个方向</div>", " tracks</div>") + renderDateNav(r) + "</div>" +
+      '<div class="daily-controls"><div class="ribbon track-tabs daily-tabs">' + tabs + '</div>' +
+      '<div class="issue-bar"><b>' + TR("第 ", "#") + issueNo(r.idx) + TR(" 期", "") + '</b>' + renderDateNav(r) + '</div></div>' +
       (r.notice ? '<div class="pages-notice">' + escapeHtml(r.notice) + "</div>" : "") +
-      '<div class="ribbon track-tabs" role="tablist">' + tabs + "</div>" +
       // 2026-10-26 (Felix: "存在的意义是什么"): the "standalone report ↗ · 深度解读 N 篇 →" row under the
       // report is gone; the old standalone report pages are now redirect stubs to /<date>/<track>/, 深度解读 is in the nav.
       '<div id="report-body"><div class="empty-state"><span class="spinner"></span></div></div>';
+    const tabsRow = main.querySelector(".daily-tabs");
+    const active = tabsRow.querySelector(".active");
+    if (active && tabsRow.scrollWidth > tabsRow.clientWidth) {
+      tabsRow.scrollLeft = active.getBoundingClientRect().left - tabsRow.getBoundingClientRect().left +
+        (active.offsetWidth - tabsRow.clientWidth) / 2;
+    }
     setMast(dateLine(r.date));
     setBodyTrack(r.track);
   }
@@ -1053,6 +1033,18 @@
       return;
     }
     if (t.closest("#nav-archive")) { ev.preventDefault(); openArchive(); return; }
+    const toggle = t.closest(".daily-brief button");
+    if (toggle) {
+      const expanded = toggle.getAttribute("aria-expanded") !== "true";
+      toggle.setAttribute("aria-expanded", String(expanded));
+      const panel = document.getElementById(toggle.getAttribute("aria-controls"));
+      if (toggle.classList.contains("scene-toggle")) {
+        panel.classList.toggle("expanded", expanded);
+        toggle.textContent = expanded ? TR("收起", "Less") : TR("展开", "More");
+      } else {
+        panel.hidden = !expanded;
+      }
+    }
     const xb = t.closest(".xp-btn");
     if (xb) {
       const x = xb.closest(".xp");
