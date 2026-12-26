@@ -670,7 +670,9 @@
   function item(x) {
     var r = x.r, ts = terms(state.q), report = reportHref(r), dh = deepHref(r), href = dh || report;
     var src = r.url ? '<a href="' + esc(r.url) + '" target="_blank" rel="noopener">' + srcLabel(r.url) + " &#8599;</a>" : "";
-    return '<li class="t-' + esc(r.track) + '" style="--c:' + esc(D.colors[r.track] || "#888") + '"><div class="meta"><span class="tk">' + esc(D.labels[r.track] || r.track) + "</span>" +
+    var attrs = 'data-card data-paper-id="' + esc(r.id || r.url || r.title) + '" data-paper-title="' + esc(r.title) +
+      '" data-paper-url="' + esc(r.url) + '" data-paper-track="' + esc(r.track) + '"';
+    return '<li ' + attrs + ' class="t-' + esc(r.track) + '" style="--c:' + esc(D.colors[r.track] || "#888") + '"><div class="meta"><span class="tk">' + esc(D.labels[r.track] || r.track) + "</span>" +
       '<a class="sq-date" href="' + esc(report) + '">' + esc(r.date) + '</a><span aria-hidden="true">·</span><span class="sc" title="' + TR("综合分", "Score") + '">' + fmt2(r.score) + "</span>" +
       (r.deep ? '<span aria-hidden="true">·</span><a class="dr" href="' + esc(dh) + '">&#128214; ' + TR("深度解读", "Deep dive") + (r.minutes ? " " + r.minutes + TR(" 分钟", " min") : "") + "</a>" : "") + "</div>" +
       '<h3><a href="' + esc(href) + '">' + mark(r.title, ts, 0) + "</a></h3>" +
@@ -704,6 +706,7 @@
       listEl.innerHTML = res.slice(0, shown).map(item).join("");
     }
     if (!D.pending) listEl.innerHTML += zBlock(state.q, res.length, "sq-zh");
+    document.dispatchEvent(new Event("pd:report"));
     var left = res.length - shown;
     moreEl.hidden = left <= 0;
     if (left > 0) moreEl.textContent = TR("加载更多（还有 " + left + " 篇）", "Load more (" + left + " more)");

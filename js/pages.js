@@ -319,6 +319,13 @@
     if (!replace) window.scrollTo(0, 0);
   }
   // ---------- day report body (lead story + cards + other tracks + 开源雷达) ----------
+  function paperAttrs(p, track) {
+    return ["id", "title", "url", "track"].map(function (key) {
+      const value = key === "track" ? track : key === "id" ? (p.id || p.paper_id || p.url || p.title) : p[key];
+      return 'data-paper-' + key + '="' + escapeHtml(String(value || "")) + '"';
+    }).join(" ");
+  }
+
   function pidOf(p, i) { return String(p.id || "p" + i); }
 
   function insightInner(p) {
@@ -347,7 +354,7 @@
       ? TR('<div class="pq"><small>KEY INSIGHT · 对业务意味着什么</small>', '<div class="pq"><small>KEY INSIGHT · What it means for the business</small>') + hlText(escapeHtml(p.key_insight || "")) + more + "</div>" : "";
     const foot = [truncate(p.authors, 90), p.published, paperSource(p)].filter(Boolean).map(escapeHtml).join(" · ");
     return (
-      '<section class="lead ' + trackClass(track) + '" id="paper-' + escapeHtml(pid) + '" data-paper-id="' + escapeHtml(pid) + '" data-card>' +
+      '<section class="lead ' + trackClass(track) + '" id="paper-' + escapeHtml(pid) + '" ' + paperAttrs(p, track) + ' data-card>' +
       '<div class="art" data-n="' + pad2(p.rank || i + 1) + '"><div>' +
       TR('<div class="k">LEAD STORY · 今日必读', '<div class="k">LEAD STORY · Must-read today') + (comp.length ? " · " + compHtml(p, 3).join(" / ") : "") + "</div>" +
       '<h2><a href="' + escapeHtml(p.url || "#") + '" target="_blank" rel="noopener">' + escapeHtml(p.title || "Untitled") + "</a></h2>" +
@@ -372,7 +379,7 @@
     const dl = dimLine(p.scores);
     if (dl) foot += '<span>·</span><span class="score-detail">' + dl + "</span>";
     return (
-      '<article class="card ' + trackClass(track) + '" id="paper-' + escapeHtml(pid) + '" data-paper-id="' + escapeHtml(pid) + '" data-card>' +
+      '<article class="card ' + trackClass(track) + '" id="paper-' + escapeHtml(pid) + '" ' + paperAttrs(p, track) + ' data-card>' +
       '<div class="top"><span class="n">' + pad2(p.rank || i + 1) + TR('</span><span class="sb" title="综合分">', '</span><span class="sb" title="Score">') + dots(p.total_score) + " " + fmt2(p.total_score) + "</span></div>" +
       '<h4><a href="' + escapeHtml(p.url || "#") + '" target="_blank" rel="noopener">' + escapeHtml(p.title || "Untitled") + "</a></h4>" +
       (chips ? "<div>" + chips + "</div>" : "") +
@@ -671,6 +678,7 @@
         if (seq !== renderSeq) return; // user switched again meanwhile
         const body = document.getElementById("report-body");
         body.innerHTML = renderReportBody(report, r);
+        document.dispatchEvent(new Event("pd:report"));
         measureXp(body);
         if (route.focus) focusPaper(route.focus);
       })
@@ -853,7 +861,7 @@
     const ins = insightInner(paper);
     const sum = paper.summary ? (n === 1 ? "<p>" + hlText(escapeHtml(paper.summary)) + "</p>" : xpBlock("<p>" + hlText(escapeHtml(paper.summary)) + "</p>", "sum")) : "";
     return (
-      '<div class="pod g' + n + " weekly-card " + trackClass(track) + '" id="paper-' + escapeHtml(k.pid) + '" data-paper-id="' + escapeHtml(k.pid) + '" data-card>' +
+      '<div class="pod g' + n + " weekly-card " + trackClass(track) + '" id="paper-' + escapeHtml(k.pid) + '" ' + paperAttrs(paper, track) + ' data-card>' +
       '<div class="ph"><span class="medal m' + n + ' weekly-rank weekly-rank-' + n + '">' + n + TR('</span><span class="big badge" title="周榜排序分 (adjusted_score，缺失时为 total_score)">', '</span><span class="big badge" title="Weekly rank score (adjusted_score, else total_score)">') +
       fmt2(paper.rank_score) + "</span></div>" +
       '<h4 class="card-title">' + k.title + "</h4>" +
@@ -869,7 +877,7 @@
     const ins = insightInner(paper);
     const body = (paper.summary ? "<p>" + hlText(escapeHtml(paper.summary)) + "</p>" : "") + ins;
     return (
-      '<div class="rr weekly-card ' + trackClass(track) + '" id="paper-' + escapeHtml(k.pid) + '" data-paper-id="' + escapeHtml(k.pid) + '" data-card>' +
+      '<div class="rr weekly-card ' + trackClass(track) + '" id="paper-' + escapeHtml(k.pid) + '" ' + paperAttrs(paper, track) + ' data-card>' +
       '<span class="weekly-rank weekly-rank-' + escapeHtml(paper.weekly_rank) + '">' + escapeHtml(paper.weekly_rank) + "</span>" +
       '<div class="rr-body"><h5 class="card-title">' + k.title + "</h5>" +
       (k.chips ? "<div>" + k.chips + "</div>" : "") + k.meta +
@@ -933,6 +941,7 @@
         if (seq !== renderSeq) return;
         const body = document.getElementById("report-body");
         body.innerHTML = renderWeeklyBody(r, wk);
+        document.dispatchEvent(new Event("pd:report"));
         measureXp(body);
       })
       .catch(function (err) {
