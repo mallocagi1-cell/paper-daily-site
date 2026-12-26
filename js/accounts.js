@@ -465,13 +465,100 @@
     };
   }
 
-  function openLogin() {
+  function openLogin(fromWelcome = false) {
     if (dialog.open) return;
     $("#pd-google").href = api + "/auth/google/start?next=" +
       encodeURIComponent(location.pathname + location.search + location.hash) + "&origin=" + encodeURIComponent(location.origin);
-    dialog.showModal();
+    if (!fromWelcome) return dialog.showModal();
+    // Prevent even transient focus during showModal, before a soft keyboard can open.
+    const emailPanel = $("#pd-email-step");
+    emailPanel.inert = true;
+    try { dialog.showModal(); }
+    finally { emailPanel.inert = false; }
   }
-  document.addEventListener("pd-login-request", openLogin);
+  document.addEventListener("pd-login-request", () => openLogin());
+
+  function scheduleWelcome() {
+    const welcome = $("#pd-welcome");
+    const preview = new URLSearchParams(location.search).get("preview_welcome") === "1";
+    if (!welcome || (!preview && (navigator.webdriver || !profile.hidden))) return;
+    const key = "pd_welcome_v1_seen";
+    function markSeen() {
+      try { localStorage.setItem(key, "1"); } catch {}
+    }
+    function dismiss() {
+      markSeen();
+      welcome.close();
+    }
+    const track = welcome.querySelector(".pd-welcome-track");
+    const dots = welcome.querySelectorAll(".pd-welcome-dots button");
+    const primary = $("#pd-welcome-login"), secondary = $("#pd-welcome-later");
+    const next = primary.textContent, skip = secondary.textContent;
+    const last = dots.length - 1;
+    let current = -1;
+
+    function select(index) {
+      if (index === current) return;
+      current = index;
+      dots.forEach((dot, i) => {
+        dot.setAttribute("aria-current", i === index ? "step" : "false");
+        track.children[i].setAttribute("aria-hidden", String(i !== index));
+      });
+      primary.textContent = index === last ? primary.dataset.last : next;
+      secondary.textContent = index === last ? secondary.dataset.last : skip;
+    }
+
+    function goTo(index) {
+      if (index < 0 || index > last) return;
+      const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+      track.scrollTo({ left: index * track.clientWidth, behavior: reduced ? "instant" : "smooth" });
+    }
+    dots.forEach((dot, i) => { dot.onclick = () => goTo(i); });
+    track.addEventListener("scroll", () => {
+      if (!track.clientWidth) return;
+      const index = Math.round(track.scrollLeft / track.clientWidth);
+      select(Math.max(0, Math.min(last, index)));
+    });
+    $("#pd-welcome-close").onclick = secondary.onclick = dismiss;
+    primary.onclick = () => {
+      if (current !== last) return goTo(current + 1);
+      dismiss();
+      openLogin(true);
+    };
+    welcome.oncancel = dismiss;
+    welcome.onclick = event => { if (event.target === welcome) dismiss(); };
+    welcome.addEventListener("keydown", event => {
+      event.stopPropagation();
+      if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+        event.preventDefault();
+        goTo(current + (event.key === "ArrowRight" ? 1 : -1));
+      }
+    });
+
+    async function show() {
+      if (!preview) {
+        const session = await initialSession.catch(() => null);
+        if (Date.now() > Date.parse("2027-01-02T23:59:59+08:00")) return;
+        if (session?.user || user || !profile.hidden) return;
+        try {
+          if (localStorage.getItem(key) === "1") return;
+          // A preview origin may not be allowed to read /me. Respect any local sign-in hint.
+          if (!session && localStorage.getItem(authKey)) return;
+        } catch { return; }
+      }
+      if ($("dialog[open]")) return;
+      for (const layer of document.querySelectorAll('#pk, [role="dialog"], [aria-modal="true"]')) {
+        if (layer.getClientRects().length && getComputedStyle(layer).visibility === "visible") return;
+      }
+      select(0);
+      welcome.showModal();
+      markSeen();
+      track.scrollLeft = 0;
+    }
+    const delay = () => setTimeout(show, 600);
+    if (document.readyState === "complete") delay();
+    else window.addEventListener("load", delay, { once: true });
+  }
 
   function emailStep(verify) {
     $("#pd-email-step").hidden = verify;
@@ -667,11 +754,13 @@
     window.addEventListener("resize", updateDock);
     new ResizeObserver(updateDock).observe($("#article"));
   } else render();
-  accountReady = request("/me").then(result => {
+  const initialSession = request("/me");
+  accountReady = initialSession.then(result => {
     if (user || signingOut) return;
     if (result.user) return connect(result.user, result.unread_notifications);
     showAccount(null);
   }).catch(() => {
     // A failed background session check leaves anonymous browsing available.
   });
+  scheduleWelcome();
 })();
