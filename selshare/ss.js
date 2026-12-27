@@ -108,9 +108,9 @@ function showDot(q){hide('open');var rs=lines(q.r);if(!rs.length)return;var m=to
  if(m){var lo=rs[rs.length-1],hi=rs[0],bot=innerHeight-60-110;t.style.position='fixed';
   if(lo.bottom>bot&&hi.top>170){t.style.top='calc(env(safe-area-inset-top) + 120px)'}else if(lo.bottom>bot){t.style.left='calc(14px + env(safe-area-inset-left))';t.style.right='auto'}
   return}
- var l=rs[rs.length-1],ar=A.getBoundingClientRect(),gap=Math.min(vw,ar.right+40)-ar.right,left,top=l.top+(l.height-28)/2;
+ var l=rs[rs.length-1],ar=A.getBoundingClientRect(),gap=vw-ar.right,left,top=l.top+(l.height-28)/2;
  /* beside the last line, in the column's right margin (never over text); narrow screens: just under the line end */
- if(gap>=34)left=ar.right+4;else{left=Math.min(l.right-14,vw-36);top=l.bottom+3}
+ if(gap>=32)left=ar.right+Math.min(4,(gap-28)/2);else{left=Math.min(l.right-14,vw-36);top=l.bottom+3}
  t.style.left=(left+sx)+'px';t.style.top=(top+sy)+'px'}
 function expand(kb){var q=cur;if(!q)return;ign=0;hide('open');touch()?showMob(q):showDesk(q);if(kb&&ui){var b=ui.querySelector('button,a');if(b)b.focus()}}
 function showDesk(q){hide('open');var rs=lines(q.r),f=rs[0],l=rs[rs.length-1];if(!f)return;

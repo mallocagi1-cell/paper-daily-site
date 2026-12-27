@@ -8,7 +8,7 @@
   var root = document.getElementById("tm");
   if (!root) return;
   var RM = window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches;
-  var mobile = function () { return window.matchMedia && matchMedia("(max-width:760px)").matches; };
+  var mobile = function () { return window.matchMedia && matchMedia("(max-width:968px)").matches; };
 
   if (root.getAttribute("data-mode") === "overview") {
     var oh = document.getElementById("tm-ohoot"), box = oh && oh.parentNode;
@@ -78,7 +78,12 @@
   var S_MIN = 0.8, cam = { s: 1, user: mobile() ? "follow" : "fit" }, camRaf = null;
   function paneW() { return scroller.clientWidth || 1; }
   function paneH() { return scroller.clientHeight || 1; }
-  function fitScale() { return Math.min(1.4, Math.max(S_MIN, Math.min(paneW() / W, paneH() / H))); }
+  function fitScale() {
+    // Allow the rail to take some of the desktop's spare width down to
+    // the threshold where the map would start hiding station labels.
+    var floor = mobile() ? S_MIN : 0.68;
+    return Math.min(1.4, Math.max(floor, Math.min(paneW() / W, paneH() / H)));
+  }
   function followScale() { return mobile() ? 1 : (st.mode === "read" ? 1 : 1.3); }
   // cam.z = the user's own zoom (wheel / pinch / + -), kept across stops; null = automatic (fit / follow)
   function camMode() { return cam.z ? "follow" : st.mode === "map" ? cam.user : "follow"; }
@@ -86,10 +91,12 @@
   var Z_MAX = 3;
   function zMin() { return Math.min(S_MIN, fitScale()); }
   function applyScale(s) {
+    svg.style.margin = "";  // restore automatic centering for fit / follow
     cam.s = s;
     svg.style.width = (W * s).toFixed(1) + "px"; svg.style.height = (H * s).toFixed(1) + "px";
     svg.style.setProperty("--s", s.toFixed(4));
     svg.classList.toggle("tm-far", s < 0.68);
+    svg.classList.toggle("tm-compact", s < S_MIN);
   }
   var hootL = cum[N - 1], hootOff = hoff[N - 1].slice();
   function hootPt() { var p = pointAt(hootL); return { x: p.x + hootOff[0], y: p.y + hootOff[1] }; }
@@ -99,7 +106,15 @@
   function userMove() { free = true; cancelAnimationFrame(camRaf); camRaf = null; }
   function centreXY() {
     var s = cam.s, fx, fy;
-    if (camMode() === "fit") { fx = W / 2; fy = H / 2; } else { var p = hootPt(); fx = p.x; fy = p.y; }
+    if (camMode() === "fit") {
+      fx = W / 2; fy = H / 2;
+      // At minimum zoom the rail can leave less width than the chart.
+      // Keep the current stop and its flag in view without shrinking labels.
+      if (!mobile() && W * s > paneW()) {
+        var x = pos[st.i][0], half = Math.max(0, paneW() / 2 - 80) / s;
+        fx = Math.max(x - half, Math.min(x + half, fx));
+      }
+    } else { var p = hootPt(); fx = p.x; fy = p.y; }
     return [fx * s - paneW() / 2, fy * s - paneH() / 2 + (mobile() && st.mode !== "map" ? paneH() * 0.28 : 0)];
   }
   function centre() { var c = centreXY(); scroller.scrollLeft = c[0]; scroller.scrollTop = c[1]; }
@@ -269,9 +284,20 @@
     if (Math.abs(s - cam.s) < 1e-4) return;
     cancelAnimationFrame(camRaf); camRaf = null;
     var r = svg.getBoundingClientRect(), px = (cx - r.left) / cam.s, py = (cy - r.top) / cam.s;
+    commitZoom(s, cx - px * s, cy - py * s);
+  }
+  function commitZoom(s, left, top) {
+    // Auto margins recenter a small map and scroll offsets cannot go negative.
+    // Preserve the requested origin with margins for blank space on each edge
+    // and native scrolling for the part of the map outside the pane.
+    var pane = scroller.getBoundingClientRect(), x = left - pane.left, y = top - pane.top;
+    var w = paneW(), h = paneH();
     cam.z = s; applyScale(s);
-    var r2 = svg.getBoundingClientRect();
-    scroller.scrollLeft += r2.left + px * s - cx; scroller.scrollTop += r2.top + py * s - cy;
+    // Repeated zooms in empty space must not push the entire map off screen.
+    function margin(v, size) { return Math.max(0, Math.min(v, size / 2)) + "px"; }
+    svg.style.margin = [margin(y, h), margin(w - x - W * s, w),
+                        margin(h - y - H * s, h), margin(x, w)].join(" ");
+    scroller.scrollLeft = -x; scroller.scrollTop = -y;
     fitb.setAttribute("aria-pressed", "false");
     root.setAttribute("data-zoom", s.toFixed(3));
   }
@@ -300,13 +326,9 @@
     if (!G) return;
     var g = G; G = null;
     svg.style.transform = "translate(" + g.tx + "px," + g.ty + "px) scale(" + g.k + ")";
-    var r = svg.getBoundingClientRect(), s = cam.s * g.k, ux = (g.cx - r.left) / s, uy = (g.cy - r.top) / s;
+    var r = svg.getBoundingClientRect();
     svg.style.transform = ""; svg.style.willChange = "";
-    cam.z = s; applyScale(s);
-    var r2 = svg.getBoundingClientRect();
-    scroller.scrollLeft += r2.left + ux * s - g.cx; scroller.scrollTop += r2.top + uy * s - g.cy;
-    fitb.setAttribute("aria-pressed", "false");
-    root.setAttribute("data-zoom", s.toFixed(3));
+    commitZoom(cam.s * g.k, r.left, r.top);
   }
   function panBy(dx, dy) {
     userMove();

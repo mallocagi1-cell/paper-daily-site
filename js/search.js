@@ -19,6 +19,39 @@
   var $ = function (id) { return document.getElementById(id); };
   var app = $("sq-app");
 
+  // Shared by the SPA and static pages. Keep the footer controls themselves
+  // so theme handlers and the SPA's changing language URL follow them.
+  var desktop = matchMedia("(width > 720px)");
+  function setupRail() {
+    var nav = document.querySelector(".navwrap .nav");
+    var footer = document.querySelector(".site-foot .sf-tools");
+    if (!nav || !footer) return;
+    var tools = document.createElement("div");
+    tools.className = "rail-tools";
+    var language = footer.querySelector(".lang-sw"), theme = $("theme-toggle");
+    function placeTools() {
+      if (desktop.matches) {
+        tools.append(language, theme);
+        nav.append(tools);
+      } else if (tools.parentNode) {
+        $("nav-rss").before(language, theme);
+        tools.remove();
+      }
+    }
+    placeTools();
+    desktop.addEventListener("change", placeTools);
+
+    // Reuse the bottom tabs' line art. Deep Dives has no mobile tab.
+    document.querySelectorAll(".mobile-nav [data-tab]").forEach(function (tab) {
+      var key = tab.dataset.tab;
+      var link = key === "library" ? nav.querySelector(".rail-library") : $("nav-" + key);
+      link.prepend(tab.querySelector("svg").cloneNode(true));
+    });
+    $("nav-deep-readings").insertAdjacentHTML("afterbegin",
+      '<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14"/></svg>');
+  }
+  setupRail();
+
   // ------------------------------------------------------------------ engine
   function norm(s) { s = String(s || ""); try { s = s.normalize("NFKC"); } catch (e) { /* old browsers */ } return s.toLowerCase(); }
   function esc(s) {
@@ -464,18 +497,21 @@
   }
   function focusCard(d) {
     var cs = cards(); if (!cs.length) return false;
+    var threshold = desktop.matches ? 16 : 70;
     var cur = document.querySelector(".kb-focus");
     var i = cur ? cs.indexOf(cur) : -1;
     if (i < 0) {  // start from the first card at/below the viewport top
       i = -1;
-      for (var k = 0; k < cs.length; k++) { if (cs[k].getBoundingClientRect().bottom > 70) { i = d > 0 ? k - 1 : k; break; } }
+      for (var k = 0; k < cs.length; k++) { if (cs[k].getBoundingClientRect().bottom > threshold) { i = d > 0 ? k - 1 : k; break; } }
       if (i === -1 && d < 0) i = cs.length;
     }
     var j = Math.max(0, Math.min(cs.length - 1, i + d));
     if (cur) cur.classList.remove("kb-focus");
     cs[j].classList.add("kb-focus");
     var r = cs[j].getBoundingClientRect();
-    if (r.top < 70 || r.top > innerHeight * 0.6) window.scrollTo({ top: window.scrollY + r.top - 84, behavior: "smooth" });
+    if (r.top < threshold || r.top > innerHeight * 0.6) {
+      window.scrollTo({ top: window.scrollY + r.top - (desktop.matches ? 16 : 84), behavior: "smooth" });
+    }
     return true;
   }
   function openCard(newTab) {

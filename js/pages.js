@@ -271,7 +271,7 @@
     const dr = p.deep_reading;
     const dive = dr && dr.slug && (!dr.status || dr.status === "completed");
     const title = p.title || "Untitled";
-    const heading = IS_EN ? title : p.title_zh || title;
+    const heading = IS_EN ? title : p.title_zh || p.headline_zh || title;
     const attrs = 'href="' + escapeHtml(p.url) + '" target="_blank" rel="noopener"';
     const summary = (p.summary || p.key_insight || "").replace(/<mark>(.+?)<\/mark>/g, "==$1==");
     const links = (dive ? '<a class="dr-read-link" href="' + deepPath(dr.slug) + '">' +
@@ -394,6 +394,9 @@
   }
 
   const mobileDaily = window.matchMedia("(max-width:720px)");
+  function anchorOffset() {
+    return mobileDaily.matches ? document.querySelector(".navwrap").offsetHeight + 8 : 16;
+  }
   function placeDailyPicker() {
     const bar = document.querySelector(".daily-controls .issue-bar");
     const brand = document.querySelector(".nav .hb");
@@ -403,6 +406,65 @@
     else bar.prepend(picker);
   }
   mobileDaily.addEventListener("change", placeDailyPicker);
+
+  let swipe = null;
+  let swipeScrollLeft = null;
+  let suppressClickUntil = 0;
+  function overlayOpen() {
+    const overlays = document.querySelectorAll(
+      '#date-picker, #pk, #kh, #ct-pop, #pd-menu, #pd-notices, dialog[open], [role="dialog"], [aria-modal="true"]'
+    );
+    return Array.from(overlays).some(function (el) {
+      return !el.hidden && el.getClientRects().length && getComputedStyle(el).visibility === "visible";
+    });
+  }
+  function ownsHorizontalGesture(target) {
+    if (target.closest(".daily-tabs, .mobile-nav, pre, code, table, input, textarea, select, [contenteditable]")) return true;
+    for (let el = target; el; el = el.parentElement) {
+      if (el.scrollWidth > el.clientWidth + 4 && /^(auto|scroll)$/.test(getComputedStyle(el).overflowX)) return true;
+    }
+    return false;
+  }
+  const touchOptions = { passive: true, capture: true };
+  document.addEventListener("touchstart", function (ev) {
+    swipe = null;
+    suppressClickUntil = 0;
+    if (!mobileDaily.matches || state.view !== "daily" || ev.touches.length !== 1) return;
+    const t = ev.touches[0];
+    if (t.clientX < 24 || t.clientX > window.innerWidth - 24) return;
+    const row = document.querySelector(".daily-tabs");
+    if (!row || overlayOpen() || ownsHorizontalGesture(ev.target)) return;
+    swipe = { row: row, x: t.clientX, y: t.clientY, time: ev.timeStamp };
+  }, touchOptions);
+  document.addEventListener("touchmove", function (ev) {
+    if (swipe && (ev.touches.length !== 1 || Math.abs(ev.touches[0].clientY - swipe.y) > 48)) swipe = null;
+  }, touchOptions);
+  document.addEventListener("touchcancel", function () { swipe = null; }, touchOptions);
+  document.addEventListener("touchend", function (ev) {
+    const start = swipe;
+    swipe = null;
+    if (!start || ev.touches.length || ev.changedTouches.length !== 1 || ev.timeStamp - start.time > 800 ||
+        !mobileDaily.matches || state.view !== "daily" || !start.row.isConnected) return;
+    const dx = ev.changedTouches[0].clientX - start.x;
+    const dy = Math.abs(ev.changedTouches[0].clientY - start.y);
+    if (Math.abs(dx) < 56 || dy > 48 || Math.abs(dx) <= dy * 1.5 || overlayOpen()) return;
+    const active = start.row.querySelector(".track-tab.active");
+    if (!active) return;
+    const target = dx < 0 ? active.nextElementSibling : active.previousElementSibling;
+    // The delegated click rebuilds the row synchronously. Preserve its offset for the animation.
+    if (target && target.matches("a.track-tab[data-track]")) {
+      swipeScrollLeft = start.row.scrollLeft;
+      try { target.click(); } finally { swipeScrollLeft = null; }
+    }
+    suppressClickUntil = performance.now() + 450;
+  }, touchOptions);
+  // A compatibility click can hit a different card after render. A new touch starts a fresh tap.
+  document.addEventListener("click", function (ev) {
+    if (!suppressClickUntil || !mobileDaily.matches || !ev.detail || performance.now() > suppressClickUntil) return;
+    suppressClickUntil = 0;
+    ev.preventDefault();
+    ev.stopImmediatePropagation();
+  }, true);
 
   function renderShell(r) {
     const main = document.getElementById("main");
@@ -425,8 +487,13 @@
     const tabsRow = main.querySelector(".daily-tabs");
     const active = tabsRow.querySelector(".active");
     if (active && tabsRow.scrollWidth > tabsRow.clientWidth) {
-      tabsRow.scrollLeft = active.getBoundingClientRect().left - tabsRow.getBoundingClientRect().left +
+      const left = active.getBoundingClientRect().left - tabsRow.getBoundingClientRect().left +
         (active.offsetWidth - tabsRow.clientWidth) / 2;
+      if (swipeScrollLeft === null) tabsRow.scrollLeft = left;
+      else {
+        tabsRow.scrollLeft = swipeScrollLeft;
+        tabsRow.scrollTo({ left: left, behavior: "smooth" });
+      }
     }
     setBodyTrack(r.track);
   }
@@ -503,7 +570,7 @@
       let id = raw.slice(1);
       try { id = decodeURIComponent(id); } catch (e) { /* keep */ }
       const el = id && document.getElementById(id);
-      if (el) window.scrollTo({ top: window.scrollY + el.getBoundingClientRect().top - document.querySelector(".navwrap").offsetHeight - 8, behavior: "smooth" });
+      if (el) window.scrollTo({ top: window.scrollY + el.getBoundingClientRect().top - anchorOffset(), behavior: "smooth" });
       return;
     }
     let u;
@@ -588,7 +655,7 @@
     const el = document.getElementById("paper-" + pid);
     if (!el) return;
     el.classList.add("weekly-focus");
-    window.scrollTo(0, window.scrollY + el.getBoundingClientRect().top - document.querySelector(".navwrap").offsetHeight - 8);
+    window.scrollTo(0, window.scrollY + el.getBoundingClientRect().top - anchorOffset());
     setTimeout(function () { el.classList.remove("weekly-focus"); }, 2400);
   }
 

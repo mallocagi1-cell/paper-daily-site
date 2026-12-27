@@ -195,8 +195,182 @@
   });
   window.addEventListener("focus", refreshUnread);
 
+  const translations = JSON.parse($("#pd-moderation, #pd-settings")?.dataset.translation || "{}");
+  const tr = english => translations[english] || english;
+  let feedVersion = 0;
+  function moderationPanel() {
+    $("#pd-admin-link")?.remove();
+    const allowed = user?.is_admin === true;
+    if (allowed && labels.moderation) {
+      const a = document.createElement("a");
+      a.id = "pd-admin-link";
+      a.textContent = labels.moderation;
+      a.href = en ? "/en/moderation/" : "/moderation/";
+      $("#pd-logout").before(a);
+    }
+    const panel = $("#pd-console");
+    if (!panel) return;
+    feedVersion++;
+    const list = $("#pd-mod-list"), tools = $("#pd-mod-tools"), status = panel.querySelector("[role=status]");
+    panel.hidden = !allowed;
+    $("#pd-restricted").hidden = allowed;
+    list.replaceChildren();
+    tools.replaceChildren();
+    status.textContent = "";
+    if (!allowed) return;
+    const base = "/admin/moderation/";
+    const tabs = panel.querySelectorAll("[data-feed]");
+    const types = { comments: tr("Comments"), profiles: tr("Profiles"),
+      reports: tr("Reports"), logs: tr("Audit log"), rules: tr("Rules") };
+    const actions = {
+      approve_comment: tr("Approve"), hide_comment: tr("Hide"),
+      approve_profile: tr("Approve"), reject_profile: tr("Reject"),
+      reset_profile: tr("Reset profile"), ban_user: tr("Ban"), unban_user: tr("Unban"),
+      mute_user: tr("Mute"), unmute_user: tr("Unmute"),
+      dismiss_report: tr("Dismiss"), resolve_report: tr("Resolve")
+    };
+    const states = { approved: tr("Approved"), pending_review: tr("Under review"),
+      hidden: tr("Hidden"), rejected: tr("Rejected"), open: tr("Open"),
+      dismissed: tr("Dismissed"), resolved: tr("Resolved") };
+    const levels = { block: tr("Block"), review: tr("Review"), allow: tr("Allow") };
+    let tab, filter = "";
+    function select(parent, label, options) {
+      const field = element("select", "", parent);
+      field.setAttribute("aria-label", label);
+      for (const [key, text] of Object.entries(options)) field.add(new Option(text, key));
+      return field;
+    }
+    function input(parent, label, maxLength) {
+      const field = element("input", "", parent);
+      field.placeholder = label;
+      field.setAttribute("aria-label", label);
+      field.maxLength = maxLength;
+      return field;
+    }
+    async function change(button, endpoint, payload, method) {
+      const version = feedVersion;
+      button.disabled = true;
+      try {
+        await request(base + endpoint, payload, method);
+        if (version === feedVersion) await loadFeed();
+      } catch (e) {
+        if (version === feedVersion) status.textContent = e.status === 409 ?
+          tr("Rule already exists.") : tr("Action failed. Refresh and retry.");
+      } finally { button.disabled = false; }
+    }
+    function card(type, row) {
+      const article = element("article", "", list);
+      const state = row.moderation_status || row.profile_moderation_status || row.status;
+      const stamp = new Date((row.updated_at || row.created_at) * 1000).toLocaleString(en ? "en" : "zh");
+      element("small", [stamp, row.page_key, states[state], row.author_name || row.display_name,
+        row.moderation_reason || row.profile_moderation_reason].filter(Boolean).join(" · "), article);
+      const bar = element("div", "", article);
+      bar.className = "pd-mod-bar";
+      function line(text) {
+        if (!text) return;
+        const paragraph = document.createElement("p");
+        paragraph.textContent = text;
+        bar.before(paragraph);
+      }
+      function command(action, id, duration) {
+        const button = element("button", actions[action], bar);
+        button.onclick = () => change(button, "action", { action, target_id: id, duration: duration?.value });
+      }
+      if (type === "rules") {
+        line([levels[row.action], row.raw_pattern, row.category, row.note].filter(Boolean).join(" · "));
+        const remove = element("button", tr("Delete"), bar);
+        remove.onclick = () => change(remove, "rules/" + encodeURIComponent(row.id), undefined, "DELETE");
+        return;
+      }
+      if (type === "logs") {
+        line([row.actor_type, row.actor_id, actions[row.action] || row.action, row.target_type, row.target_id,
+          row.reason, row.snapshot_json].filter(Boolean).join(" · "));
+        return;
+      }
+      if (type === "profiles") {
+        line(row.bio);
+        if (row.pending_display_name != null) line(tr("Nickname · ") + row.pending_display_name);
+        if (row.pending_bio != null) line(tr("Bio · ") + row.pending_bio);
+        if (state === "pending_review") {
+          command("approve_profile", row.id);
+          command("reject_profile", row.id);
+        }
+        command("reset_profile", row.id);
+      } else {
+        line(row.body);
+        if (type === "reports") {
+          line([states[row.status], row.reason, row.detail].filter(Boolean).join(" · "));
+          if (row.status === "open") {
+            command("resolve_report", row.id);
+            command("dismiss_report", row.id);
+          }
+        }
+        command("approve_comment", row.comment_id || row.id);
+        command("hide_comment", row.comment_id || row.id);
+      }
+      const uid = row.user_id || row.id;
+      if (row.muted_until > Date.now() / 1000) command("unmute_user", uid);
+      else command("mute_user", uid, select(bar, actions.mute_user, {
+        "24h": tr("24 hours"), "7d": tr("7 days"), permanent: tr("Permanent") }));
+      command(row.banned_at != null ? "unban_user" : "ban_user", uid);
+    }
+    async function loadFeed() {
+      const version = ++feedVersion;
+      list.replaceChildren();
+      status.textContent = tr("Loading…");
+      try {
+        const data = await request(base + tab + filter);
+        if (version !== feedVersion) return;
+        status.textContent = "";
+        for (const [key, rows] of Object.entries(data)) {
+          if (!Array.isArray(rows)) continue;
+          const type = key.replace(/^(pending_|open_)/, "");
+          element("h2", types[type] + " · " + (data.counts?.[key] ?? rows.length), list);
+          for (const row of rows) card(type, row);
+        }
+      } catch {
+        if (version === feedVersion) status.textContent = tr("Could not load. Select the tab to retry.");
+      }
+    }
+    function openTab(name) {
+      tab = name;
+      filter = "";
+      for (const btn of tabs) btn.setAttribute("aria-pressed", btn.dataset.feed === name);
+      tools.replaceChildren();
+      if (name !== "queue") {
+        const form = element("form", "", tools);
+        form.className = "pd-mod-bar";
+        if (name === "recent") {
+          const q = input(form, tr("Keyword"), 160);
+          const state = select(form, tr("Status"), { "": tr("All statuses"), ...states });
+          element("button", tr("Filter"), form);
+          form.onsubmit = e => {
+            e.preventDefault();
+            filter = "?" + new URLSearchParams({ q: q.value, status: state.value });
+            loadFeed();
+          };
+        } else {
+          const pattern = input(form, tr("Keyword or phrase"), 160);
+          pattern.required = true;
+          const level = select(form, tr("Action"), levels);
+          const category = input(form, tr("Category"), 64);
+          const note = input(form, tr("Note"), 300);
+          const add = element("button", tr("Add rule"), form);
+          form.onsubmit = e => {
+            e.preventDefault();
+            change(add, "rules", { pattern: pattern.value, action: level.value, category: category.value || "political", note: note.value });
+          };
+        }
+      }
+      loadFeed();
+    }
+    for (const btn of tabs) btn.onclick = () => openTab(btn.dataset.feed);
+    openTab("queue");
+  }
+
   function showAccount(account) {
     user = account;
+    moderationPanel();
     scheduleUnread();
     $(".pd-account [data-login]").hidden = !!user;
     profile.hidden = bell.hidden = !user;
@@ -448,7 +622,6 @@
     if (row.kind === "bookmarks") entry.id = "pd-bookmark-" + row.paper_id;
     if (!personal(row) || row.saved) {
       entry.append(template.content.cloneNode(true));
-      entry.querySelector(".pd-save").dataset.on = importLabels.remove;
     }
     if (personal(row)) return renderPersonal(entry, row);
     const meta = element("small", "", entry);
@@ -494,6 +667,9 @@
     }
     group.hidden = (lane !== "all" && lane !== "bookmarks") || count < 2;
     if (group.hidden || !available.has(track)) track = "";
+    const toggle = $("#pd-track-toggle");
+    if (group.hidden) toggle.setAttribute("aria-expanded", "false");
+    toggle.querySelector("span").textContent = track ? trackLabel(track) : toggle.dataset.all;
     for (const button of group.children) button.setAttribute("aria-pressed", button.value === track);
     for (const button of $("#pd-sort").children) button.setAttribute("aria-pressed", button.value === sort);
   }
@@ -566,9 +742,10 @@
       if (!card) continue;
       const active = saved.has(card.dataset.paperId);
       const label = active ? button.dataset.on : button.dataset.off;
+      const action = active && library ? importLabels.remove : label;
       button.setAttribute("aria-pressed", active);
-      button.setAttribute("aria-label", label);
-      button.title = label;
+      button.setAttribute("aria-label", action);
+      button.title = action;
       button.querySelector("span").textContent = label;
     }
   }
@@ -612,7 +789,7 @@
       const size = field => Array.from(field.value.trim()).length;
       name.previousElementSibling.textContent = size(name) + "/40";
       bio.previousElementSibling.textContent = size(bio) + "/160";
-      save.disabled = saving || loading || !size(name) || size(name) > 40 || size(bio) > 160;
+      save.disabled = restricted || saving || loading || !size(name) || size(name) > 40 || size(bio) > 160;
     }
     function select(src) {
       revision++;
@@ -625,8 +802,16 @@
     }
     $("#pd-settings-login").hidden = true;
     $("#pd-email").textContent = user.email || "";
-    name.value = user.display_name || "";
-    bio.value = user.bio || "";
+    const review = $("#pd-review");
+    const restricted = user.banned_at != null || user.muted_until > Date.now() / 1000;
+    review.replaceChildren();
+    if (restricted) element("p", user.banned_at != null ? tr("Your account is banned.") :
+      tr("Your account is muted."), review);
+    for (const [label, value] of [[tr("Nickname"), user.pending_display_name], [tr("Bio"), user.pending_bio]]) {
+      if (value != null) element("p", label + tr(" · Under review · ") + value, review).className = "pd-review-badge";
+    }
+    name.value = user.pending_display_name ?? user.display_name ?? "";
+    bio.value = user.pending_bio ?? user.bio ?? "";
     select(user.avatar_url || "");
     editor.hidden = false;
     editor.onkeydown = event => event.stopPropagation();
@@ -663,8 +848,11 @@
       try {
         const data = { display_name: name.value.trim(), bio: bio.value.trim(), avatar_url: photo };
         showAccount((await request("/profile", data, "PATCH")).user);
-        location.assign($("#pd-home").href);
-      } catch { error.textContent = details.dataset.error; }
+        if (user.profile_moderation_status === "pending_review") initEditor();
+        else location.assign($("#pd-home").href);
+      } catch (e) {
+        error.textContent = e.status === 422 ? tr("Please revise this content before posting.") : details.dataset.error;
+      }
       finally { saving = false; refresh(); }
     };
   }
@@ -915,11 +1103,32 @@
     else if (tab) lane = "bookmarks";
     setupImport();
     $("#pd-filter").oninput = render;
+    const picker = $(".pd-track-picker"), toggle = $("#pd-track-toggle");
+    function closeTracks() {
+      toggle.setAttribute("aria-expanded", "false");
+    }
+    toggle.onclick = () => toggle.setAttribute("aria-expanded", toggle.getAttribute("aria-expanded") !== "true");
+    document.addEventListener("keydown", event => {
+      if (event.key === "Escape" && toggle.getAttribute("aria-expanded") === "true") {
+        event.stopPropagation();
+        closeTracks();
+        toggle.focus();
+      }
+    }, true);
+    picker.addEventListener("focusout", event => {
+      if (event.relatedTarget && !picker.contains(event.relatedTarget)) closeTracks();
+    });
+    document.addEventListener("click", event => {
+      if (!picker.contains(event.target)) closeTracks();
+    });
     library.addEventListener("click", event => {
       const button = event.target.closest("#pd-tracks button, #pd-sort button");
       if (!button) return;
-      if (button.parentElement.id === "pd-tracks") track = button.value;
-      else sort = button.value;
+      if (button.parentElement.id === "pd-tracks") {
+        track = button.value;
+        closeTracks();
+        toggle.focus();
+      } else sort = button.value;
       render();
     });
   }
@@ -931,7 +1140,7 @@
   if (deep && $("#article")) {
     record(deep, "read_history");
     const dock = $(".pd-mobile-dock"), header = $(".pd-header"), end = $("#pd-rx");
-    const compact = matchMedia("(max-width: 1180px)");
+    const compact = matchMedia("(max-width: 1388px)");
     let lastY = scrollY, upward = 0;
     function updateDock() {
       const delta = lastY - scrollY;
