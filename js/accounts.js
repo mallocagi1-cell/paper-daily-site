@@ -389,10 +389,6 @@
 
   function renderPersonal(entry, row) {
     entry.className = "pd-item-personal";
-    if (row.saved) {
-      entry.append(template.content.cloneNode(true));
-      entry.querySelector(".pd-save").dataset.on = importLabels.remove;
-    }
     const meta = element("small", "", entry);
     element("span", trackLabel("external"), meta).className = "pd-origin";
     const details = [visible(row.primary_category), row.published_at?.slice(0, 4)].filter(Boolean);
@@ -407,8 +403,6 @@
     link(links, importLabels.view, row.url);
     if (row.read) element("span", importLabels.done, links);
     else element("button", importLabels.mark, links).onclick = () => record(entry, "read_history");
-    if (row.saved)
-      element("button", importLabels.remove, links).onclick = () => record(entry, "bookmarks");
   }
 
   function hydrate(row, bookmarks, read) {
@@ -452,14 +446,19 @@
     Object.assign(entry.dataset, { paperId: row.paper_id, paperTitle: row.title,
       paperUrl: row.url || "", paperTrack: row.track });
     if (row.kind === "bookmarks") entry.id = "pd-bookmark-" + row.paper_id;
+    if (!personal(row) || row.saved) {
+      entry.append(template.content.cloneNode(true));
+      entry.querySelector(".pd-save").dataset.on = importLabels.remove;
+    }
     if (personal(row)) return renderPersonal(entry, row);
-    entry.append(template.content.cloneNode(true));
     const meta = element("small", "", entry);
-    const label = row.kind === "read_history" ? text.history : text[row.kind];
-    element("span", reactionLabels[row.reaction] ? label + " · " + reactionLabels[row.reaction] : label, meta);
+    if (row.kind !== "bookmarks") {
+      const label = row.kind === "read_history" ? text.history : text[row.kind];
+      element("span", reactionLabels[row.reaction] ? label + " · " + reactionLabels[row.reaction] : label, meta);
+    }
     if (row.track) element("b", trackLabel(row.track), meta);
     if (row.score != null) element("strong", Number(row.score).toFixed(2) + " / 5", meta);
-    if (row.deep) element("span", text.deep, meta);
+    if (row.kind !== "bookmarks" && row.deep) element("span", text.deep, meta);
     const date = new Date(row.time);
     if (Number.isFinite(date.getTime())) element("time", dateFormat.format(date), meta);
     const heading = element("h2", "", entry);
@@ -479,7 +478,7 @@
   }
 
   let track = "", sort = "recent";
-  function renderFilters() {
+  function renderFilters(rows) {
     const group = $("#pd-tracks");
     if (group.children.length === 1) {
       for (const key of ["generative", "personalization", "retrieval", "infra", "frontier"]) {
@@ -487,6 +486,14 @@
         button.dataset.paperTrack = button.value = key;
       }
     }
+    const available = new Set(rows.map(row => row.track));
+    let count = 0;
+    for (const button of group.children) {
+      button.hidden = button.value !== "" && !available.has(button.value);
+      if (button.value && !button.hidden) count++;
+    }
+    group.hidden = (lane !== "all" && lane !== "bookmarks") || count < 2;
+    if (group.hidden || !available.has(track)) track = "";
     for (const button of group.children) button.setAttribute("aria-pressed", button.value === track);
     for (const button of $("#pd-sort").children) button.setAttribute("aria-pressed", button.value === sort);
   }
@@ -502,19 +509,22 @@
     }
     $("#pd-local").hidden = !!user;
     $("#pd-reader").hidden = !user;
-    $("#pd-member").hidden = !!user || lane !== "comments";
-    $("#pd-tracks").hidden = $("#pd-sort").hidden = lane === "external";
+    $("#pd-member").hidden = !!user || lane !== "activity";
+    $("#pd-sort").hidden = lane === "external";
     const external = state.bookmarks.filter(personal);
     const curated = state.bookmarks.filter(row => !personal(row));
-    const interactions = ["bookmarks", "reactions", "comments"];
+    const activity = ["reactions", "comments"];
+    const interactions = ["bookmarks", ...activity];
     const total = interactions.reduce((n, k) => n + state[k].length, 0);
-    const counts = { all: total, bookmarks: curated.length, external: external.length };
+    const counts = { all: total, activity: state.reactions.length + state.comments.length,
+      bookmarks: curated.length, external: external.length };
     for (const tab of library.querySelectorAll("[data-lane]")) {
       tab.setAttribute("aria-pressed", tab.dataset.lane === lane);
       tab.querySelector("span").textContent = counts[tab.dataset.lane] ?? state[tab.dataset.lane].length;
     }
     if (waitingForIndex) return;
-    const kinds = lane === "all" ? interactions : [lane === "external" ? "bookmarks" : lane];
+    const kinds = lane === "all" ? interactions : lane === "activity" ? activity :
+      [lane === "external" ? "bookmarks" : lane];
     const source = lane === "external" ? external : lane === "bookmarks" ? curated : null;
     const bookmarks = new Map(state.bookmarks.map(row => [row.paper_id, row]));
     const read = new Set(state.read_history.map(row => row.paper_id));
@@ -523,7 +533,7 @@
         const time = row[stamps[kind]];
         return { ...hydrate(row, bookmarks, read), kind, time: time < 1e12 ? time * 1000 : time };
       }));
-    renderFilters();
+    renderFilters(rows);
     const items = $("#pd-items");
     items.replaceChildren();
     const query = $("#pd-filter").value.trim().toLowerCase();
@@ -900,6 +910,7 @@
     const tab = location.hash.slice(1) || new URLSearchParams(location.search).get("tab");
     if (tab === "history") lane = "read_history";
     else if (tab === "external" || tab === "added") lane = "external";
+    else if (["activity", "comments", "reactions"].includes(tab)) lane = "activity";
     else if (Object.keys(stamps).includes(tab)) lane = tab;
     else if (tab) lane = "bookmarks";
     setupImport();
