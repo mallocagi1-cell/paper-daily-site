@@ -12,6 +12,8 @@
   const template = $("#pd-controls");
   const library = $("#pd-library");
   const trackNames = new Map(Object.entries(library ? JSON.parse(library.dataset.tracks || "{}") : {}));
+  const importLabels = library && JSON.parse(library.dataset.importLabels);
+  if (library) trackNames.set("external", importLabels.personal);
   const trackLabel = key => trackNames.get(key) || visible(key);
   const profile = $("#pd-profile");
   const menu = $("#pd-menu");
@@ -24,7 +26,7 @@
   let user = null, lane = "all", signingOut = false;
   let index = new Map();
   let waitingForIndex = library && !en;
-  if (library) loadIndex();
+  const indexReady = library && loadIndex();
   let state = anonymous();
   let pending = [];
   let flushing = false;
@@ -72,8 +74,8 @@
       body: body ? JSON.stringify(body) : undefined
     });
     if (response.status === 401 && path !== "/me" && !path.startsWith("/auth/")) openLogin();
-    if (!response.ok) throw new Error(response.status === 429 ? labels.limit :
-      response.status === 400 ? labels.invalid : labels.offline);
+    if (!response.ok) throw Object.assign(new Error(response.status === 429 ? labels.limit :
+      response.status === 400 ? labels.invalid : labels.offline), { status: response.status });
     return response.json();
   }
 
@@ -292,11 +294,11 @@
     function ready() {
       waitingForIndex = false;
       items.removeAttribute("aria-busy");
-      renderLibrary();
+      render();
     }
     if (waitingForIndex) items.setAttribute("aria-busy", "true");
     const timer = waitingForIndex && setTimeout(ready, 1700);
-    fetch("/data/paper-meta-index.json").then(response => {
+    return fetch("/data/paper-meta-index.json", { signal: AbortSignal.timeout(12000) }).then(response => {
       if (!response.ok) throw new Error(response.status);
       return response.json();
     }).then(data => {
@@ -310,7 +312,112 @@
     });
   }
 
-  function hydrate(row) {
+  function arxivId(input) {
+    if (typeof input !== "string" || input.length > 256) return null;
+    const match = /^(?:arxiv:\s*|https?:\/\/(?:(?:www|export)\.)?arxiv\.org\/(?:abs|pdf|html|format)\/)?(\d{4}\.\d{4,5}|[a-z]+(?:-[a-z]+)*(?:\.[a-z]+)?\/\d{7})(?:v[1-9]\d*)?(?:\.pdf)?$/i.exec(input.trim());
+    return match ? match[1] : null;
+  }
+
+  function setupImport() {
+    const toggle = $("#pd-add-paper"), panel = $("#pd-import"), input = $("#pd-arxiv");
+    const submit = panel.querySelector("button"), status = $("#pd-import-status");
+    const invalid = importLabels.invalid;
+    function open(show) {
+      toggle.setAttribute("aria-expanded", String(show));
+      panel.hidden = !show;
+      if (show) input.focus();
+      else toggle.focus();
+    }
+    toggle.onclick = () => open(panel.hidden);
+    input.oninput = () => { status.textContent = ""; };
+    document.addEventListener("keydown", event => {
+      if (event.key === "Escape" && !panel.hidden) open(false);
+    });
+    panel.onsubmit = async event => {
+      event.preventDefault();
+      if (submit.disabled || !user) return;
+      const raw = input.value, id = arxivId(raw);
+      if (!id) { status.textContent = invalid; return; }
+      const paper_id = "arxiv:" + id;
+      const account = user.id;
+      status.textContent = importLabels.loading;
+      submit.disabled = input.readOnly = true;
+      try {
+        await indexReady;
+        if (user?.id !== account) return;
+        let item = state.bookmarks.find(row => row.paper_id === paper_id);
+        let already = !!item;
+        const site = index.get(paper_id);
+        if (!already) {
+          if (site) {
+            item = { paper_id, title: site.title || site.title_en, url: site.url || site.arxiv,
+              track: site.track, saved_at: Math.floor(Date.now() / 1000) };
+            await request("/bookmarks", item);
+          } else {
+            const result = await request("/bookmarks/arxiv", { input: raw });
+            already = result.already;
+            item = result.bookmark;
+            if (item.track === "external") Object.assign(item, result.meta, { is_external: true });
+          }
+          if (user?.id !== account) return;
+          apply({ key: "bookmarks", item });
+        }
+        input.value = "";
+        status.textContent = already ? importLabels.already : site ? importLabels.site : importLabels.added;
+        if (lane !== "all") lane = personal(item) ? "external" : "bookmarks";
+        $("#pd-filter").value = track = "";
+        sort = "recent";
+        render();
+        const card = document.getElementById("pd-bookmark-" + paper_id);
+        if (card) {
+          if (already) card.scrollIntoView({ block: "nearest" });
+          card.classList.add("pd-highlight");
+          setTimeout(() => card.classList.remove("pd-highlight"), 1800);
+        }
+      } catch (error) {
+        status.textContent = error.status === 400 ? invalid :
+          error.status === 404 ? importLabels.missing :
+          error.status === 429 ? importLabels.limit :
+          importLabels.offline;
+      } finally {
+        submit.disabled = input.readOnly = false;
+      }
+    };
+  }
+
+  const personal = row => row.track === "external";
+
+  function renderPersonal(entry, row) {
+    entry.className = "pd-item-personal";
+    if (row.saved) {
+      entry.append(template.content.cloneNode(true));
+      entry.querySelector(".pd-save").dataset.on = importLabels.remove;
+    }
+    const meta = element("small", "", entry);
+    element("span", trackLabel("external"), meta).className = "pd-origin";
+    const details = [visible(row.primary_category), row.published_at?.slice(0, 4)].filter(Boolean);
+    if (details.length) meta.append(details.join(" · "));
+    element("code", row.paper_id.replace(/^arxiv:/, "arXiv:"), meta);
+    element("time", dateFormat.format(new Date(row.time)), meta);
+    const heading = element("h2", "", entry);
+    link(heading, row.title, row.url);
+    const authors = (row.authors || []).map(name => visible(name)).filter(Boolean);
+    if (authors.length) element("div", authors.slice(0, 3).join(", ") + (authors.length > 3 ? " et al." : ""), entry);
+    const links = element("footer", "", entry);
+    link(links, importLabels.view, row.url);
+    if (row.read) element("span", importLabels.done, links);
+    else element("button", importLabels.mark, links).onclick = () => record(entry, "read_history");
+    if (row.saved)
+      element("button", importLabels.remove, links).onclick = () => record(entry, "bookmarks");
+  }
+
+  function hydrate(row, bookmarks, read) {
+    if (personal(row)) {
+      const saved = bookmarks.get(row.paper_id);
+      return { ...saved, ...row, saved: !!saved, read: read.has(row.paper_id),
+        title: visible(row.title, row.paper_id), track: "external",
+        url: "https://arxiv.org/abs/" + row.paper_id.replace(/^arxiv:/, "") };
+    }
     const paper_id = row.paper_id || byPage.get(row.page_key) || row.page_key;
     const meta = index.get(paper_id) || {};
     const fallback = row.page_key && /^[a-z0-9-]+$/.test(row.page_key)
@@ -344,6 +451,8 @@
     const entry = element("article", "", items);
     Object.assign(entry.dataset, { paperId: row.paper_id, paperTitle: row.title,
       paperUrl: row.url || "", paperTrack: row.track });
+    if (row.kind === "bookmarks") entry.id = "pd-bookmark-" + row.paper_id;
+    if (personal(row)) return renderPersonal(entry, row);
     entry.append(template.content.cloneNode(true));
     const meta = element("small", "", entry);
     const label = row.kind === "read_history" ? text.history : text[row.kind];
@@ -370,41 +479,51 @@
   }
 
   let track = "", sort = "recent";
-  function renderFilters(rows) {
+  function renderFilters() {
     const group = $("#pd-tracks");
-    const keys = new Set(["generative", "personalization", "retrieval", "infra", "frontier"]);
-    for (const row of rows) if (row.track) keys.add(row.track);
-    if (!keys.has(track)) track = "";
-    for (const button of group.querySelectorAll("[data-paper-track]")) {
-      if (!keys.has(button.value)) button.remove();
-      else keys.delete(button.value);
-    }
-    for (const key of keys) {
-      const button = element("button", trackLabel(key), group);
-      button.dataset.paperTrack = button.value = key;
+    if (group.children.length === 1) {
+      for (const key of ["generative", "personalization", "retrieval", "infra", "frontier"]) {
+        const button = element("button", trackLabel(key), group);
+        button.dataset.paperTrack = button.value = key;
+      }
     }
     for (const button of group.children) button.setAttribute("aria-pressed", button.value === track);
     for (const button of $("#pd-sort").children) button.setAttribute("aria-pressed", button.value === sort);
   }
 
   function renderLibrary() {
+    $("#pd-add-paper").hidden = !user;
+    $("#pd-add-paper").disabled = importing;
+    if (!user) {
+      $("#pd-import").hidden = true;
+      $("#pd-add-paper").setAttribute("aria-expanded", "false");
+      $("#pd-import").reset();
+      $("#pd-import-status").textContent = "";
+    }
     $("#pd-local").hidden = !!user;
     $("#pd-reader").hidden = !user;
     $("#pd-member").hidden = !!user || lane !== "comments";
+    $("#pd-tracks").hidden = $("#pd-sort").hidden = lane === "external";
+    const external = state.bookmarks.filter(personal);
+    const curated = state.bookmarks.filter(row => !personal(row));
     const interactions = ["bookmarks", "reactions", "comments"];
     const total = interactions.reduce((n, k) => n + state[k].length, 0);
+    const counts = { all: total, bookmarks: curated.length, external: external.length };
     for (const tab of library.querySelectorAll("[data-lane]")) {
       tab.setAttribute("aria-pressed", tab.dataset.lane === lane);
-      tab.querySelector("span").textContent = tab.dataset.lane === "all" ? total : state[tab.dataset.lane].length;
+      tab.querySelector("span").textContent = counts[tab.dataset.lane] ?? state[tab.dataset.lane].length;
     }
     if (waitingForIndex) return;
-    const kinds = lane === "all" ? interactions : [lane];
+    const kinds = lane === "all" ? interactions : [lane === "external" ? "bookmarks" : lane];
+    const source = lane === "external" ? external : lane === "bookmarks" ? curated : null;
+    const bookmarks = new Map(state.bookmarks.map(row => [row.paper_id, row]));
+    const read = new Set(state.read_history.map(row => row.paper_id));
     const rows = kinds.flatMap(kind =>
-      state[kind].map(row => {
+      (source || state[kind]).map(row => {
         const time = row[stamps[kind]];
-        return { ...hydrate(row), kind, time: time < 1e12 ? time * 1000 : time };
+        return { ...hydrate(row, bookmarks, read), kind, time: time < 1e12 ? time * 1000 : time };
       }));
-    renderFilters(rows);
+    renderFilters();
     const items = $("#pd-items");
     items.replaceChildren();
     const query = $("#pd-filter").value.trim().toLowerCase();
@@ -412,13 +531,14 @@
       b.time - a.time);
     for (const row of rows) {
       if (track && row.track !== track) continue;
-      if (![row.heading, row.title, row.summary, row.body, reactionLabels[row.reaction], row.paper_id, row.track, trackLabel(row.track)]
+      if (![row.heading, row.title, row.summary, row.body, row.authors?.join(" "), reactionLabels[row.reaction], row.paper_id, row.track, trackLabel(row.track)]
           .join(" ").toLowerCase().includes(query)) continue;
       renderEntry(items, row);
     }
     const empty = $("#pd-empty");
     empty.hidden = !!items.childElementCount || !$("#pd-member").hidden;
     const message = query || track ? "none" : lane === "read_history" ? "read" : empty.dataset[lane] ? lane : "start";
+    empty.querySelector("a").hidden = lane === "external";
     empty.querySelector("span").textContent = empty.dataset[message];
   }
 
@@ -779,8 +899,10 @@
   if (library) {
     const tab = location.hash.slice(1) || new URLSearchParams(location.search).get("tab");
     if (tab === "history") lane = "read_history";
+    else if (tab === "external" || tab === "added") lane = "external";
     else if (Object.keys(stamps).includes(tab)) lane = tab;
     else if (tab) lane = "bookmarks";
+    setupImport();
     $("#pd-filter").oninput = render;
     library.addEventListener("click", event => {
       const button = event.target.closest("#pd-tracks button, #pd-sort button");
