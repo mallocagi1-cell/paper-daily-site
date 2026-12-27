@@ -82,10 +82,6 @@
     const d = new Date(dateStr + "T00:00:00");
     return Number.isNaN(d.getTime()) ? "" : TR("周", "") + WEEKDAY_ZH[d.getDay()];
   }
-  function dateLine(d) {
-    if (!d || d.length !== 10) return escapeHtml(d || "");
-    return d.slice(0, 4) + TR(" 年 ", "-") + d.slice(5, 7) + TR(" 月 ", "-") + d.slice(8, 10) + TR(" 日 ", " ") + weekdayChinese(d);
-  }
   function trackClass(t) { return "t-" + String(t || "").toLowerCase().replace(/[^a-z0-9_-]/g, ""); }
   function trackLabel(t) { return TRACK_LABELS[t] || t; }
   // Reader-facing provenance for web-fallback / blog sources (internal `source` values unchanged).
@@ -150,40 +146,9 @@
     if (url.indexOf("arxiv.org") !== -1) return "arXiv";
     return p.source ? paperSource(p) : TR("原文", "Source");
   }
-  function dots(v) {
-    const r = Math.round(num(v) || 0);
-    let s = '<span class="dots" aria-hidden="true">';
-    for (let i = 1; i <= 5; i++) s += '<i class="' + (i <= r ? "" : "e") + '"></i>';
-    return s + "</span>";
-  }
   function dimLine(sc) {
     if (!sc || typeof sc !== "object" || !Object.keys(sc).length) return "";
     return DIMS.map(function (d) { return d[1] + " " + escapeHtml(sc[d[0]] != null ? sc[d[0]] : "-"); }).join(" · ");
-  }
-  // 5-dim radar from the paper's real 1–5 scores (same geometry as magazine.radar_svg).
-  function radarSvg(sc, size) {
-    if (!sc || typeof sc !== "object" || !DIMS.some(function (d) { return num(sc[d[0]]) !== null; })) return "";
-    const c = size / 2, r = size / 2 - 22;
-    const pt = function (i, v) {
-      const a = -Math.PI / 2 + i * 2 * Math.PI / 5;
-      return [Math.round((c + Math.cos(a) * r * v) * 100) / 100, Math.round((c + Math.sin(a) * r * v) * 100) / 100];
-    };
-    let g = "";
-    [0.4, 0.6, 0.8, 1].forEach(function (v) {
-      g += '<polygon class="rg" points="' + [0, 1, 2, 3, 4].map(function (i) { return pt(i, v).join(","); }).join(" ") + '"/>';
-    });
-    const poly = DIMS.map(function (d, i) {
-      const v = num(sc[d[0]]);
-      return pt(i, Math.max(0, Math.min(5, v || 0)) / 5).join(",");
-    }).join(" ");
-    const lab = DIMS.map(function (d, i) {
-      const p = pt(i, 1.22);
-      return '<text x="' + p[0] + '" y="' + (Math.round((p[1] + 3) * 100) / 100) + '" text-anchor="middle">' + d[2] + " " +
-        escapeHtml(sc[d[0]] != null ? sc[d[0]] : "-") + "</text>";
-    }).join("");
-    const aria = DIMS.map(function (d) { return d[1] + " " + (sc[d[0]] != null ? sc[d[0]] : "-"); }).join(TR("，", ", "));
-    return '<svg class="radar" width="' + size + '" height="' + size + '" viewBox="0 0 ' + size + " " + size +
-      TR('" role="img" aria-label="五维评分：', '" role="img" aria-label="Scores: ') + escapeHtml(aria) + '">' + g + '<polygon class="rp" points="' + poly + '"/>' + lab + "</svg>";
   }
   function xpBlock(inner, cls) {
     return '<div class="xp ' + (cls || "") + '"><div class="xp-body">' + inner +
@@ -201,40 +166,6 @@
   }
 
   // 📖 chip on cards / weekly rows: a link to the standalone deep-dive page when it exists (else a plain badge)
-  // cards with a deep dive show only the first 1-2 sentences (verbatim) + a link; mirrors seo.teaser() (2026-11-03)
-  function teaserText(text) {
-    let s = String(text || "").trim();
-    if (!s) return "";
-    const tips = [];  // protect concept tips (their explanations may contain sentence ends)
-    if (s.indexOf("[[") >= 0) {
-      s = s.replace(CT_RX, function (m) { tips.push(m); return "\ue000" + (tips.length - 1) + "\ue001"; });
-      if (tips.length) return teaserText(s).replace(/\ue000(\d+)\ue001/g, function (_, i) { return tips[+i]; });
-    }
-    let sents, limit;
-    if (IS_EN) {
-      limit = 280;
-      sents = s.match(/.+?(?:[.!?](?=\s+[A-Z0-9"'(\[])|$)/g) || [s];
-      sents = sents.map(function (x) { return x.trim(); }).filter(Boolean);
-    } else {
-      limit = 120;
-      sents = s.match(/[^。！？!?]*[。！？!?]+[”』」）)]*/g) || [];
-      const tail = s.slice(sents.join("").length).trim();
-      if (tail) sents.push(tail);
-    }
-    if (sents.length <= 1) return s;
-    let out = sents[0];
-    if (out.length + sents[1].length + (IS_EN ? 1 : 0) <= limit) out += (IS_EN ? " " : "") + sents[1];
-    if ((out.split("==").length - 1) % 2) { const i = out.lastIndexOf("=="); out = out.slice(0, i) + out.slice(i + 2); }
-    return out;
-  }
-  function summaryHtml(p, dr) {
-    if (dr && dr.slug) {
-      // the dive is linked once, by the 📖 chip under the title (card) / the 深度解读 button (lead); no inline link here (2026-11-04)
-      return hlText(escapeHtml(teaserText(p.summary)));
-    }
-    return hlText(escapeHtml(p.summary || ""));
-  }
-
   function deepChip(dr) {
     const m = readingMinutes(dr);
     const label = TR("&#128214; 深度解读", "&#128214; Deep dive") + (m ? " · " + m + TR(" 分钟", " min") : "");
@@ -336,92 +267,43 @@
     return s;
   }
 
-  function renderLead(p, i, track) {
-    const pid = pidOf(p, i);
-    const comp = companiesOf(p);
-    const dr = p.deep_reading && p.deep_reading.status === "completed" ? p.deep_reading : null;
-    let btns = "";
-    if (dr && dr.slug) {
-      const m = readingMinutes(dr);
-      btns += '<a class="btn w" href="' + deepPath(dr.slug) + TR('">&#128214; 深度解读', '">&#128214; Deep dive') + (m ? " · " + m + TR(" 分钟", " min") : "") + "</a>";
-    }
-    if (p.url) btns += '<a class="btn ghost" href="' + escapeHtml(p.url) + '" target="_blank" rel="noopener">' + escapeHtml(linkLabel(p)) + " &#8599;</a>";
-    const adj = num(p.adjusted_score);
-    let more = "";
-    if (p.business_connection) more += TR('<span class="more"><b>业务关联</b> ', '<span class="more"><b>Business link</b> ') + escapeHtml(p.business_connection) + "</span>";
-    if (p.evidence) more += TR('<span class="more"><b>证据</b> ', '<span class="more"><b>Evidence</b> ') + escapeHtml(p.evidence) + "</span>";
-    const pq = p.key_insight || more
-      ? TR('<div class="pq"><small>KEY INSIGHT · 对业务意味着什么</small>', '<div class="pq"><small>KEY INSIGHT · What it means for the business</small>') + hlText(escapeHtml(p.key_insight || "")) + more + "</div>" : "";
-    const foot = [truncate(p.authors, 90), p.published, paperSource(p)].filter(Boolean).map(escapeHtml).join(" · ");
-    return (
-      '<section class="lead ' + trackClass(track) + '" id="paper-' + escapeHtml(pid) + '" ' + paperAttrs(p, track) + ' data-card>' +
-      '<div class="art" data-n="' + pad2(p.rank || i + 1) + '"><div>' +
-      TR('<div class="k">LEAD STORY · 今日必读', '<div class="k">LEAD STORY · Must-read today') + (comp.length ? " · " + compHtml(p, 3).join(" / ") : "") + "</div>" +
-      '<h2><a href="' + escapeHtml(p.url || "#") + '" target="_blank" rel="noopener">' + escapeHtml(p.title || "Untitled") + "</a></h2>" +
-      (venueHtml(p) || subareaHtml(p, track) ? '<div class="lead-venue">' + venueHtml(p) + subareaHtml(p, track) + "</div>" : "") +
-      "<p>" + summaryHtml(p, dr) + "</p></div>" +
-      '<div class="btns">' + btns + "</div></div>" +
-      '<div class="side"><div class="ring">' + radarSvg(p.scores, 170) +
-      '<div><div class="big">' + fmt2(p.total_score) + TR('</div><div class="lbl">综合分 / 5', '</div><div class="lbl">Score / 5') + (adj !== null ? TR("<br>偏好调整 ", "<br>Adjusted ") + fmt2(adj) : "") + "</div></div></div>" +
-      pq + '<div class="foot">' + foot + "</div></div>" +
-      "</section>"
-    );
-  }
-
-  function renderCard(p, i, track) {
-    const pid = pidOf(p, i);
-    const dr = p.deep_reading && p.deep_reading.status === "completed" ? p.deep_reading : null;
-    let chips = venueHtml(p) + subareaHtml(p, track) + compHtml(p).map(function (c) { return '<span class="chip">' + c + "</span>"; }).join("");
-    if (dr) chips += deepChip(dr);
-    const ins = insightInner(p);
-    let foot = "<span>" + escapeHtml(paperSource(p)) + "</span>";
-    if (p.published) foot += "<span>·</span><span>" + escapeHtml(p.published) + "</span>";
-    const dl = dimLine(p.scores);
-    if (dl) foot += '<span>·</span><span class="score-detail">' + dl + "</span>";
-    return (
-      '<article class="card ' + trackClass(track) + '" id="paper-' + escapeHtml(pid) + '" ' + paperAttrs(p, track) + ' data-card>' +
-      '<div class="top"><span class="n">' + pad2(p.rank || i + 1) + TR('</span><span class="sb" title="综合分">', '</span><span class="sb" title="Score">') + dots(p.total_score) + " " + fmt2(p.total_score) + "</span></div>" +
-      '<h4><a href="' + escapeHtml(p.url || "#") + '" target="_blank" rel="noopener">' + escapeHtml(p.title || "Untitled") + "</a></h4>" +
-      (chips ? "<div>" + chips + "</div>" : "") +
-      (p.summary ? "<p>" + summaryHtml(p, dr) + "</p>" : "") +
-      (ins ? '<div class="ins">' + xpBlock(ins) + "</div>" : "") +
-      (p.authors ? '<div class="foot">' + escapeHtml(truncate(p.authors, 100)) + "</div>" : "") +
-      '<div class="foot">' + foot + "</div>" +
-      "</article>"
-    );
+  function dailyRow(p, i, track) {
+    const dr = p.deep_reading;
+    const dive = dr && dr.slug && (!dr.status || dr.status === "completed");
+    const title = p.title || "Untitled";
+    const heading = IS_EN ? title : p.title_zh || title;
+    const attrs = 'href="' + escapeHtml(p.url) + '" target="_blank" rel="noopener"';
+    const summary = (p.summary || p.key_insight || "").replace(/<mark>(.+?)<\/mark>/g, "==$1==");
+    const links = (dive ? '<a class="dr-read-link" href="' + deepPath(dr.slug) + '">' +
+      TR("阅读深度解读 →", "Read deep dive →") + "</a>" : "") +
+      (p.url ? '<a class="paper-source" ' + attrs + '>' + escapeHtml(linkLabel(p)) + " ↗</a>" : "");
+    return '<article class="daily-paper ' + (i ? "item " : "lead ") + trackClass(track) +
+      '" id="paper-' + escapeHtml(pidOf(p, i)) + '" ' + paperAttrs(p, track) + ' data-card>' +
+      '<div class="top"><span class="idx">' + pad2(i + 1) + (i ? "" : TR(" · 今日必读", " · Lead Story")) +
+      '</span><span class="score">' + fmt2(p.total_score == null ? p.adjusted_score : p.total_score) + ' / 5</span>' +
+      (i && dive ? '<span class="deep-tag">' + TR("深度解读", "Deep dive") + '</span>' : "") +
+      '<time>' + escapeHtml(p.published) + '</time></div><h2>' +
+      (p.url ? '<a ' + attrs + '>' + escapeHtml(heading) + '</a>' : escapeHtml(heading)) + '</h2>' +
+      (heading !== title ? '<div class="sub-en">' + escapeHtml(title) + '</div>' : "") +
+      '<p>' + hlText(escapeHtml(summary)) + '</p><div class="row-foot"><div class="foot-links">' +
+      links + '</div><span>' + escapeHtml(truncate(p.authors, 100)) + '</span></div></article>';
   }
 
   function renderReportBody(report, r) {
-    const papers = report.papers || [];
-    const stats = report.stats || {};
-    const track = r.track;
+    const papers = (report.papers || []).filter(p => p.card_status !== "withheld");
     let out = "";
-    const st = [];
-    if (stats.papers_scored != null) st.push(TR("评分 ", "Scored ") + escapeHtml(stats.papers_scored) + TR(" 篇", ""));
-    st.push(TR("入选 ", "selected ") + papers.length + TR(" 篇", ""));
-    if (stats.score_max != null) st.push(TR("分数 ", "scores ") + fmt2(stats.score_min) + " – " + fmt2(stats.score_max));
-    out += '<div class="daily-brief"><div class="scen" id="daily-scene"><b>' + TR("今日场景", "Today's scene") +
-      '</b><span class="scene-copy">' + escapeHtml(report.scenario || "") +
-      ' <span class="sc-stat">— ' + st.join(TR("，", ", ")) + '</span></span></div>' +
-      '<button type="button" class="scene-toggle" aria-controls="daily-scene" aria-expanded="false">' + TR("展开", "More") + '</button>';
     if (papers.length > 3) {
-      out += '<button type="button" class="toc-toggle" aria-controls="daily-toc" aria-expanded="false">' +
-        TR("目录", "Contents") + ' (' + papers.length + ')</button>' +
-        '<div class="issue-toc" id="daily-toc" hidden><ol>' +
+      out += '<details class="issue-toc"><summary>' + TR("本期目录", "Contents") + ' (' +
+        papers.length + ')</summary><ol>' +
         papers.map(function (p, i) {
           return '<li><a class="outline-paper" href="#paper-' + escapeHtml(pidOf(p, i)) + '" title="' + escapeHtml(p.title) + '"><i>' +
             pad2(i + 1) + "</i><span>" + escapeHtml(p.title || "Untitled") + "</span></a></li>";
-        }).join("") + "</ol></div>";
+        }).join("") + "</ol></details>";
     }
-    out += "</div>";
     if (!papers.length) {
       out += TR('<div class="empty-state"><span class="icon">&#128237;</span><h3>本期无入选论文</h3><p>该方向当日没有入选论文。</p></div>', '<div class="empty-state"><span class="icon">&#128237;</span><h3>No papers selected</h3><p>No papers were selected for this track on this day.</p></div>');
     } else {
-      out += renderLead(papers[0], 0, track);
-      if (papers.length > 1) {
-        out += TR('<div class="secT"><h3>今日其余入选</h3><span>', '<div class="secT"><h3>More picks today</h3><span>') + (papers.length - 1) + TR(" 篇 · 按综合排名</span></div>", " papers · by overall rank</span></div>") +
-          '<div class="grid">' + papers.slice(1).map(function (p, i) { return renderCard(p, i + 1, track); }).join("") + "</div>";
-      }
+      out += papers.map((p, i) => dailyRow(p, i, r.track)).join("");
     }
     return out;
   }
@@ -478,10 +360,6 @@
   function issueNo(idx) { const d = DATA.days[idx]; return d && d.issue_no ? d.issue_no : DATA.days.length - idx; } // counted from the oldest day; latest = day_count
 
   // 2026-11-01 (Felix, option A): the nav issue label ("第 N 期" / "Issue N") is gone; the date bar keeps it.
-  function setMast(right) {
-    const b = document.getElementById("mast-date");
-    if (b) b.textContent = right;
-  }
   function setBodyTrack(track) {
     document.body.className = document.body.className.replace(/\bt-[a-z0-9_-]+\b/g, "").trim() + " " + trackClass(track);
   }
@@ -500,13 +378,11 @@
     }).join("");
     return (
       '<div class="date-nav" id="date-nav">' +
-      TR('<button class="date-nav-btn" type="button" data-date-prev title="前一天 (更早)" aria-label="前一天"', '<button class="date-nav-btn" type="button" data-date-prev title="Previous day (older)" aria-label="Previous day"') + (r.idx >= n - 1 ? " disabled" : "") + ">&#8249;</button>" +
       '<div class="date-label" id="date-label" role="button" tabindex="0" aria-haspopup="listbox" aria-expanded="' +
       (state.pickerOpen ? "true" : "false") + TR('" title="往期：选择日期">', '" title="Archive: pick a date">') +
       '<time datetime="' + escapeHtml(r.date) + '">' + escapeHtml(r.date.slice(5)) + "</time>" +
-      '<span class="date-caret' + (state.pickerOpen ? " open" : "") + '">&#9660;</span>' +
-      (r.idx === 0 ? TR('<span class="date-latest-tag">最新</span>', '<span class="date-latest-tag">Latest</span>') : "") + "</div>" +
-      TR('<button class="date-nav-btn" type="button" data-date-next title="后一天 (更新)" aria-label="后一天"', '<button class="date-nav-btn" type="button" data-date-next title="Next day (newer)" aria-label="Next day"') + (r.idx <= 0 ? " disabled" : "") + ">&#8250;</button>" +
+      " · " + TR("第 ", "Issue ") + issueNo(r.idx) + TR(" 期", "") +
+      '<span class="date-caret' + (state.pickerOpen ? " open" : "") + '">▾</span></div>' +
       '<div class="date-picker-dropdown" id="date-picker"' + (state.pickerOpen ? "" : " hidden") + ">" +
       '<div class="date-picker-jump"><input type="date" id="date-jump" value="' + escapeHtml(r.date) + '" min="' + escapeHtml(oldest) +
       '" max="' + escapeHtml(latest) + TR('" aria-label="跳转日期"><button type="button" data-date-go>Go</button></div>', '" aria-label="Jump to date"><button type="button" data-date-go>Go</button></div>') +
@@ -527,7 +403,7 @@
     }).join("");
     main.innerHTML =
       '<div class="daily-controls"><div class="ribbon track-tabs daily-tabs">' + tabs + '</div>' +
-      '<div class="issue-bar"><b>' + TR("第 ", "#") + issueNo(r.idx) + TR(" 期", "") + '</b>' + renderDateNav(r) + '</div></div>' +
+      '<div class="issue-bar">' + renderDateNav(r) + '</div></div>' +
       (r.notice ? '<div class="pages-notice">' + escapeHtml(r.notice) + "</div>" : "") +
       // 2026-10-26 (Felix: "存在的意义是什么"): the "standalone report ↗ · 深度解读 N 篇 →" row under the
       // report is gone; the old standalone report pages are now redirect stubs to /<date>/<track>/, 深度解读 is in the nav.
@@ -538,7 +414,6 @@
       tabsRow.scrollLeft = active.getBoundingClientRect().left - tabsRow.getBoundingClientRect().left +
         (active.offsetWidth - tabsRow.clientWidth) / 2;
     }
-    setMast(dateLine(r.date));
     setBodyTrack(r.track);
   }
 
@@ -579,11 +454,15 @@
   }
 
   // language toggle -> the same view in the other edition when it exists there, else its home
-  function syncLangToggle(path) {
+  function syncLangToggle(path, route) {
     const a = document.querySelector(".lang-tg[data-base]");
     if (!a) return;
     let p = path || "";
-    if (!IS_EN) {
+    // Default tracks may differ between editions. Use the other edition's clean path.
+    if (route && isDate(p.split("/")[0]) && DATA.counterpart_tracks) {
+      const tracks = DATA.counterpart_tracks[route.date] || [];
+      p = tracks.includes(route.track) ? route.date + "/" + (tracks[0] === route.track ? "" : route.track + "/") : "";
+    } else if (!IS_EN) {
       const parts = p.split("/").filter(Boolean);
       const ed = DATA.en_dates || [], ew = DATA.en_weeks || [];
       if (isDate(parts[0]) && ed.indexOf(parts[0]) === -1) p = "";
@@ -606,7 +485,7 @@
       let id = raw.slice(1);
       try { id = decodeURIComponent(id); } catch (e) { /* keep */ }
       const el = id && document.getElementById(id);
-      if (el) window.scrollTo({ top: window.scrollY + el.getBoundingClientRect().top - 64, behavior: "smooth" });
+      if (el) window.scrollTo({ top: window.scrollY + el.getBoundingClientRect().top - document.querySelector(".navwrap").offsetHeight - 8, behavior: "smooth" });
       return;
     }
     let u;
@@ -626,10 +505,9 @@
       try { history.replaceState(history.state, "", want + location.search + frag); } catch (e) { /* ignore */ }
     }
   }
-  function homeIntro(on) { var e = document.getElementById("hoot-intro"); if (e) e.hidden = !on; }
+  const homeNotes = document.getElementById("home-notes");
   function render() {
     const route = parseRoute();
-    homeIntro(!!(route.home && !route.weekly && !route.archive && !route.focus));
     if (route.weekly) {
       setNavActive("weekly");
       renderWeekly(route);
@@ -651,6 +529,10 @@
     state.track = r.track;
     state.pickerOpen = false;
     renderShell(r);
+    if (route.home && homeNotes && homeNotes.querySelector("[role=note]:not([hidden])")) {
+      main.querySelector(".issue-bar").appendChild(homeNotes);
+      homeNotes.hidden = false;
+    }
     if (route.archive) setPicker(true);
     const seq = ++renderSeq;
     loadReport(r.date, r.track)
@@ -675,7 +557,7 @@
 
   function afterRoute(path, route) {
     lastHref = location.href;
-    syncLangToggle(path);
+    syncLangToggle(path, route);
     try { setDocMeta(route); } catch (e) { /* never block rendering */ }
     try { window.dispatchEvent(new Event("pd:navigate")); } catch (e) { /* old browsers */ }
   }
@@ -685,7 +567,7 @@
     const el = document.getElementById("paper-" + pid);
     if (!el) return;
     el.classList.add("weekly-focus");
-    window.scrollTo(0, window.scrollY + el.getBoundingClientRect().top - 72);
+    window.scrollTo(0, window.scrollY + el.getBoundingClientRect().top - document.querySelector(".navwrap").offsetHeight - 8);
     setTimeout(function () { el.classList.remove("weekly-focus"); }, 2400);
   }
 
@@ -802,7 +684,6 @@
       '<div class="ribbon track-tabs" role="tablist">' + tabs + "</div>" +
       '<div id="report-body"><div class="empty-state"><span class="spinner"></span></div></div>';
       // 2026-10-26 (Felix): the weekly sort-rule row (adjusted_score … · 今日 → · 深度解读 →) is gone
-    setMast(dateLine(DATA.latest_date || ""));
     setBodyTrack(r.track);
   }
 
@@ -1033,18 +914,6 @@
       return;
     }
     if (t.closest("#nav-archive")) { ev.preventDefault(); openArchive(); return; }
-    const toggle = t.closest(".daily-brief button");
-    if (toggle) {
-      const expanded = toggle.getAttribute("aria-expanded") !== "true";
-      toggle.setAttribute("aria-expanded", String(expanded));
-      const panel = document.getElementById(toggle.getAttribute("aria-controls"));
-      if (toggle.classList.contains("scene-toggle")) {
-        panel.classList.toggle("expanded", expanded);
-        toggle.textContent = expanded ? TR("收起", "Less") : TR("展开", "More");
-      } else {
-        panel.hidden = !expanded;
-      }
-    }
     const xb = t.closest(".xp-btn");
     if (xb) {
       const x = xb.closest(".xp");
@@ -1059,8 +928,6 @@
     if (t.closest("[data-week-go]")) { const winp = document.getElementById("week-jump"); jumpWeek(winp && winp.value); return; }
     const witem = t.closest(".date-picker-item[data-week]");
     if (witem) { goWeek(weekIndex(witem.getAttribute("data-week"))); return; }
-    if (t.closest("[data-date-prev]")) { goToDayIndex(dayIndex(state.date) + 1); return; }
-    if (t.closest("[data-date-next]")) { goToDayIndex(dayIndex(state.date) - 1); return; }
     if (t.closest("#date-label")) { setPicker(!state.pickerOpen); return; }
     if (t.closest("[data-date-go]")) { const inp = document.getElementById("date-jump"); jumpTo(inp && inp.value); return; }
     const item = t.closest(".date-picker-item");
@@ -1085,7 +952,9 @@
   window.addEventListener("resize", function () { clearTimeout(rz); rz = setTimeout(function () { measureXp(); }, 150); });
   if (document.fonts && document.fonts.ready) document.fonts.ready.then(function () { measureXp(); });
 
-  boot();
+  // Seasonal notes are inserted at DOMContentLoaded, before the first route renders.
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", boot);
+  else boot();
 })();
 
 /* CONCEPT_TIP_BEGIN — concept term popover (Felix 2026-11-03, owner t676u). Markup from deep_readings._inline:

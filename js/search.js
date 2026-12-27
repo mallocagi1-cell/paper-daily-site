@@ -629,7 +629,7 @@
   function writeState(push) {
     var qs = params(state), url = location.pathname + (qs ? "?" + qs : "");
     try { history[push ? "pushState" : "replaceState"](null, "", url); } catch (e) { /* file:// */ }
-    var lt = document.querySelector(".nav .lang-tg");
+    var lt = document.querySelector(".site-foot .lang-tg");
     if (lt) {
       if (!lt.getAttribute("data-sq-base")) lt.setAttribute("data-sq-base", lt.getAttribute("href"));
       lt.setAttribute("href", lt.getAttribute("data-sq-base") + (qs ? "?" + qs : ""));
