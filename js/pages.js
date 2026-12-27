@@ -366,6 +366,7 @@
 
   function renderDateNav(r) {
     const n = DATA.days.length;
+    const issue = TR("第 ", "Issue ") + issueNo(r.idx) + TR(" 期", "");
     const oldest = DATA.days[n - 1].date;
     const latest = DATA.days[0].date;
     const items = DATA.days.map(function (d) {
@@ -381,15 +382,27 @@
       '<div class="date-label" id="date-label" role="button" tabindex="0" aria-haspopup="listbox" aria-expanded="' +
       (state.pickerOpen ? "true" : "false") + TR('" title="往期：选择日期">', '" title="Archive: pick a date">') +
       '<time datetime="' + escapeHtml(r.date) + '">' + escapeHtml(r.date.slice(5)) + "</time>" +
-      " · " + TR("第 ", "Issue ") + issueNo(r.idx) + TR(" 期", "") +
+      '<span class="daily-issue"> · ' + issue + '</span>' +
       '<span class="date-caret' + (state.pickerOpen ? " open" : "") + '">▾</span></div>' +
       '<div class="date-picker-dropdown" id="date-picker"' + (state.pickerOpen ? "" : " hidden") + ">" +
+      '<div class="daily-picker-issue">' + issue + '</div>' +
       '<div class="date-picker-jump"><input type="date" id="date-jump" value="' + escapeHtml(r.date) + '" min="' + escapeHtml(oldest) +
       '" max="' + escapeHtml(latest) + TR('" aria-label="跳转日期"><button type="button" data-date-go>Go</button></div>', '" aria-label="Jump to date"><button type="button" data-date-go>Go</button></div>') +
       TR('<div class="date-picker-count">往期 · ', '<div class="date-picker-count">Archive · ') + n + TR(" 天有日报（无日报的日期自动跳到最近一期）</div>", " English issues (dates without one jump to the nearest)</div>") +
       '<ul class="date-picker-list" role="listbox">' + items + "</ul></div></div>"
     );
   }
+
+  const mobileDaily = window.matchMedia("(max-width:720px)");
+  function placeDailyPicker() {
+    const bar = document.querySelector(".daily-controls .issue-bar");
+    const brand = document.querySelector(".nav .hb");
+    const picker = document.getElementById("date-nav");
+    if (!bar || !brand || !picker) return;
+    if (mobileDaily.matches) brand.after(picker);
+    else bar.prepend(picker);
+  }
+  mobileDaily.addEventListener("change", placeDailyPicker);
 
   function renderShell(r) {
     const main = document.getElementById("main");
@@ -408,6 +421,7 @@
       // 2026-10-26 (Felix: "存在的意义是什么"): the "standalone report ↗ · 深度解读 N 篇 →" row under the
       // report is gone; the old standalone report pages are now redirect stubs to /<date>/<track>/, 深度解读 is in the nav.
       '<div id="report-body"><div class="empty-state"><span class="spinner"></span></div></div>';
+    placeDailyPicker();
     const tabsRow = main.querySelector(".daily-tabs");
     const active = tabsRow.querySelector(".active");
     if (active && tabsRow.scrollWidth > tabsRow.clientWidth) {
@@ -507,6 +521,9 @@
   }
   const homeNotes = document.getElementById("home-notes");
   function render() {
+    // A mobile daily picker lives outside #main, which is replaced on navigation.
+    const previousPicker = document.querySelector(".nav > #date-nav");
+    if (previousPicker) previousPicker.remove();
     const route = parseRoute();
     if (route.weekly) {
       setNavActive("weekly");
