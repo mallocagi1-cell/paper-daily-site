@@ -442,6 +442,10 @@
 
   let renderSeq = 0;
   function setNavActive(which) {
+    document.querySelectorAll(".mobile-nav [data-tab]").forEach(function (link) {
+      if (which === link.dataset.tab) link.setAttribute("aria-current", "page");
+      else link.removeAttribute("aria-current");
+    });
     [["nav-reports", "reports"], ["nav-weekly", "weekly"], ["nav-archive", "archive"]].forEach(function (x) {
       const el = document.getElementById(x[0]);
       if (el) el.classList.toggle("active", which === x[1]);
