@@ -454,7 +454,7 @@
   }
 
   function loadIndex() {
-    const key = "pd_paper_meta_v1";
+    const key = "pd_paper_meta_v2";
     try {
       const cached = JSON.parse(sessionStorage.getItem(key));
       if (cached?.expires > Date.now()) {
@@ -570,11 +570,11 @@
     element("code", row.paper_id.replace(/^arxiv:/, "arXiv:"), meta);
     element("time", dateFormat.format(new Date(row.time)), meta);
     const heading = element("h2", "", entry);
-    link(heading, row.title, row.url);
+    if (!link(heading, row.title, row.url, true)) heading.textContent = row.title;
     const authors = (row.authors || []).map(name => visible(name)).filter(Boolean);
     if (authors.length) element("div", authors.slice(0, 3).join(", ") + (authors.length > 3 ? " et al." : ""), entry);
     const links = element("footer", "", entry);
-    link(links, importLabels.view, row.url);
+    link(links, importLabels.view, row.url, true);
     if (row.read) element("span", importLabels.done, links);
     else element("button", importLabels.mark, links).onclick = () => record(entry, "read_history");
   }
@@ -588,24 +588,30 @@
     }
     const paper_id = row.paper_id || byPage.get(row.page_key) || row.page_key;
     const meta = index.get(paper_id) || {};
-    const fallback = row.page_key && /^[a-z0-9-]+$/.test(row.page_key)
-      ? (en ? "/en" : "") + "/papers/" + row.page_key + "/" : "";
-    const deepLink = (en ? meta.deep_en : meta.deep_zh) ||
-      (row.page_key && (meta.deep_zh || meta.deep_en || row.url || fallback));
-    const title = visible(meta.title_en, visible(meta.title, visible(row.title, visible(paper_id, "Paper"))));
-    return { ...row, paper_id, title, heading: en ? "" : meta.title_zh || "",
-      track: visible(meta.track || row.track), url: meta.url || row.url,
+    // Activity URLs may point to a dive in the other language.
+    const deepLink = en ? meta.deep_en : meta.deep_zh;
+    const source = meta.url || (/^https?:\/\//i.test(row.url || "") ? row.url : "");
+    const original = visible(meta.title, visible(row.title, visible(paper_id, "Paper")));
+    const title = en || /\p{Script=Han}/u.test(original) ? visible(meta.title_en, original) : original;
+    return { ...row, paper_id, title, heading: en ? "" : meta.title_zh || meta.headline_zh || "",
+      alternateTitle: en ? "" : (title === original ? meta.title_en : original),
+      track: visible(meta.track || row.track), url: source,
       deep: deepLink, daily: en ? meta.daily_en : meta.daily_zh,
       summary: visible(en ? meta.summary_en : meta.summary_zh || meta.summary_en),
       score: meta.score, arxiv: meta.arxiv };
   }
 
-  function link(parent, label, href) {
+  function link(parent, label, href, external = false) {
     if (!href) return false;
     try {
       const url = new URL(href, location.origin);
       if (!/^https?:$/.test(url.protocol)) return false;
-      element("a", label, parent).href = url.href;
+      const anchor = element("a", label, parent);
+      anchor.href = url.href;
+      if (external) {
+        anchor.target = "_blank";
+        anchor.rel = "noopener noreferrer";
+      }
       return true;
     } catch { return false; }
   }
@@ -635,19 +641,19 @@
     const date = new Date(row.time);
     if (Number.isFinite(date.getTime())) element("time", dateFormat.format(date), meta);
     const heading = element("h2", "", entry);
-    if (!link(heading, row.heading || row.title, row.deep || row.arxiv || row.url || row.daily))
+    const source = row.arxiv || row.url;
+    if (!link(heading, row.heading || row.title, row.deep || source, !row.deep))
       heading.textContent = row.heading || row.title;
-    if (row.heading && row.heading !== row.title) element("div", row.title, entry);
+    if (row.heading && row.heading !== row.title) element("div", row.title, entry).className = "sub-en";
     if (row.body) {
       const chars = Array.from(row.body);
       element("p", chars.slice(0, 160).join("") + (chars.length > 160 ? "…" : ""), entry);
     } else if (row.summary) element("p", row.summary, entry);
     const links = element("footer", "", entry);
-    link(links, text.read, row.deep);
     link(links, text.day, row.daily);
-    const source = row.arxiv || row.url;
     if (source && source !== row.deep)
-      link(links, /arxiv[.]org/i.test(source) ? "arXiv ↗" : text.source + " ↗", source);
+      link(links, /arxiv[.]org/i.test(source) ? "arXiv ↗" : text.source + " ↗", source, true);
+    if (link(links, "📖 " + text.deep + " →", row.deep)) links.lastElementChild.className = "dive-cta";
   }
 
   let track = "", sort = "recent";
@@ -717,7 +723,7 @@
       b.time - a.time);
     for (const row of rows) {
       if (track && row.track !== track) continue;
-      if (![row.heading, row.title, row.summary, row.body, row.authors?.join(" "), reactionLabels[row.reaction], row.paper_id, row.track, trackLabel(row.track)]
+      if (![row.heading, row.title, row.alternateTitle, row.summary, row.body, row.authors?.join(" "), reactionLabels[row.reaction], row.paper_id, row.track, trackLabel(row.track)]
           .join(" ").toLowerCase().includes(query)) continue;
       renderEntry(items, row);
     }
@@ -731,13 +737,17 @@
   function render() {
     paintReactions();
     if (library) renderLibrary();
+    renderSaveButtons(document);
+  }
+
+  function renderSaveButtons(root) {
     const saved = new Set(state.bookmarks.map(row => row.paper_id));
-    for (const card of document.querySelectorAll("[data-card][data-paper-track]")) {
+    for (const card of root.querySelectorAll("[data-card][data-paper-track]")) {
       if (card.querySelector(".pd-save")) continue;
       const slot = card.querySelector(".art .k, .top, .ph, .rr-body h5, .eb .meta");
       if (slot) slot.append(template.content.cloneNode(true));
     }
-    for (const button of document.querySelectorAll(".pd-save")) {
+    for (const button of root.querySelectorAll(".pd-save")) {
       const card = button.closest("[data-paper-track]") || deep;
       if (!card) continue;
       const active = saved.has(card.dataset.paperId);
@@ -1133,6 +1143,7 @@
     });
   }
   document.addEventListener("pd:report", render);
+  document.addEventListener("pd:weekly-preview", event => renderSaveButtons(event.detail));
   window.addEventListener("online", () => importing ? location.reload() : flush());
   window.addEventListener("storage", event => {
     if (!user && event.key === storageKey("read_history")) { state = anonymous(); render(); }

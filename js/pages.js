@@ -165,13 +165,27 @@
     return dr.minutes || (dr.chars ? Math.ceil(dr.chars / 400) : 0);
   }
 
-  // 📖 chip on cards / weekly rows: a link to the standalone deep-dive page when it exists (else a plain badge)
-  function deepChip(dr) {
-    const m = readingMinutes(dr);
-    const label = TR("&#128214; 深度解读", "&#128214; Deep dive") + (m ? " · " + m + TR(" 分钟", " min") : "");
-    return dr.slug
-      ? '<a class="chip deep" href="' + deepPath(dr.slug) + '">' + label + " &#8594;</a>"
-      : '<span class="chip deep">' + label + "</span>";
+  function sourceAttrs(url) {
+    return 'href="' + escapeHtml(url) + '" target="_blank" rel="noopener noreferrer"';
+  }
+
+  function cardTitle(title, dive, url) {
+    const attrs = dive ? 'href="' + dive + '"' : url ? sourceAttrs(url) : "";
+    return attrs ? "<a " + attrs + ">" + title + "</a>" : title;
+  }
+
+  function cardFooter(p, dive, weekly) {
+    const source = p.url ? '<a class="paper-source" ' + sourceAttrs(p.url) + '>' + escapeHtml(linkLabel(p)) + " ↗</a>" : "";
+    const authors = escapeHtml(truncate(p.authors, weekly ? 120 : 100));
+    let cta = "";
+    if (dive) {
+      const minutes = weekly && readingMinutes(p.deep_reading);
+      const time = minutes ? " · " + escapeHtml(minutes) + TR(" 分钟", " min") : "";
+      const cls = weekly ? "chip deep" : "dr-read-link";
+      const label = weekly ? TR("深度解读", "Deep dive") : TR("阅读深度解读", "Read deep dive");
+      cta = '<a class="' + cls + ' dive-cta" href="' + dive + '">📖 ' + label + time + ' →</a>';
+    }
+    return '<div class="row-foot"><div class="foot-links"><span>' + authors + '</span>' + source + '</div>' + cta + '</div>';
   }
 
   // ---------- routes (clean URLs, 2026-10-26) ----------
@@ -247,7 +261,7 @@
       else history.pushState(null, "", path || BASE);
     } catch (e) { location.href = path || BASE; return; }
     render();
-    if (!replace) window.scrollTo(0, 0);
+    if (!replace && !swipeScrollY) window.scrollTo(0, 0);
   }
   // ---------- day report body (lead story + cards) ----------
   function paperAttrs(p, track) {
@@ -267,26 +281,37 @@
     return s;
   }
 
+  function titleText(text) {
+    if (!text.includes("&")) return text;
+    const decoder = document.createElement("textarea");
+    decoder.innerHTML = text.replace(/</g, "&lt;");
+    return decoder.value;
+  }
+
+  function cardTitles(p) {
+    const title = p.title || "Untitled";
+    const zh = !IS_EN && ((p.title_zh || "").trim() || (p.headline_zh || "").trim());
+    const localized = zh && titleText(zh);
+    const heading = localized && localized !== titleText(title).trim() ? localized : title;
+    return {
+      heading: escapeHtml(heading),
+      subtitle: heading !== title ? '<div class="sub-en">' + escapeHtml(title) + '</div>' : ""
+    };
+  }
+
   function dailyRow(p, i, track) {
     const dr = p.deep_reading;
-    const dive = dr && dr.slug && (!dr.status || dr.status === "completed");
-    const title = p.title || "Untitled";
-    const heading = IS_EN ? title : p.title_zh || p.headline_zh || title;
-    const attrs = 'href="' + escapeHtml(p.url) + '" target="_blank" rel="noopener"';
+    const dive = dr && dr.slug && (!dr.status || dr.status === "completed") ? deepPath(dr.slug) : "";
+    const titles = cardTitles(p);
     const summary = (p.summary || p.key_insight || "").replace(/<mark>(.+?)<\/mark>/g, "==$1==");
-    const links = (dive ? '<a class="dr-read-link" href="' + deepPath(dr.slug) + '">' +
-      TR("阅读深度解读 →", "Read deep dive →") + "</a>" : "") +
-      (p.url ? '<a class="paper-source" ' + attrs + '>' + escapeHtml(linkLabel(p)) + " ↗</a>" : "");
     return '<article class="daily-paper ' + (i ? "item " : "lead ") + trackClass(track) +
       '" id="paper-' + escapeHtml(pidOf(p, i)) + '" ' + paperAttrs(p, track) + ' data-card>' +
       '<div class="top"><span class="idx">' + pad2(i + 1) + (i ? "" : TR(" · 今日必读", " · Lead Story")) +
       '</span><span class="score">' + fmt2(p.total_score == null ? p.adjusted_score : p.total_score) + ' / 5</span>' +
       (i && dive ? '<span class="deep-tag">' + TR("深度解读", "Deep dive") + '</span>' : "") +
       '<time>' + escapeHtml(p.published) + '</time></div><h2>' +
-      (p.url ? '<a ' + attrs + '>' + escapeHtml(heading) + '</a>' : escapeHtml(heading)) + '</h2>' +
-      (heading !== title ? '<div class="sub-en">' + escapeHtml(title) + '</div>' : "") +
-      '<p>' + hlText(escapeHtml(summary)) + '</p><div class="row-foot"><div class="foot-links">' +
-      links + '</div><span>' + escapeHtml(truncate(p.authors, 100)) + '</span></div></article>';
+      cardTitle(titles.heading, dive, p.url) + '</h2>' + titles.subtitle +
+      '<p>' + hlText(escapeHtml(summary)) + '</p>' + cardFooter(p, dive, false) + '</article>';
   }
 
   function renderReportBody(report, r) {
@@ -297,7 +322,7 @@
         papers.length + ')</summary><ol>' +
         papers.map(function (p, i) {
           return '<li><a class="outline-paper" href="#paper-' + escapeHtml(pidOf(p, i)) + '" title="' + escapeHtml(p.title) + '"><i>' +
-            pad2(i + 1) + "</i><span>" + escapeHtml(p.title || "Untitled") + "</span></a></li>";
+            pad2(i + 1) + "</i><span>" + cardTitles(p).heading + "</span></a></li>";
         }).join("") + "</ol></details>";
     }
     if (!papers.length) {
@@ -398,7 +423,7 @@
     return mobileDaily.matches ? document.querySelector(".navwrap").offsetHeight + 8 : 16;
   }
   function placeDailyPicker() {
-    const bar = document.querySelector(".daily-controls .issue-bar");
+    const bar = document.querySelector(".daily-controls:not(.weekly-controls) .issue-bar");
     const brand = document.querySelector(".nav .hb");
     const picker = document.getElementById("date-nav");
     if (!bar || !brand || !picker) return;
@@ -408,7 +433,12 @@
   mobileDaily.addEventListener("change", placeDailyPicker);
 
   let swipe = null;
-  let swipeScrollLeft = null;
+  // Set only during the delegated tab click that commits a swipe.
+  let swipeScrollY = 0;
+  function reportViewportBottom() {
+    const nav = document.querySelector(".mobile-nav");
+    return nav && nav.offsetHeight ? nav.getBoundingClientRect().top : window.innerHeight;
+  }
   let suppressClickUntil = 0;
   function overlayOpen() {
     const overlays = document.querySelectorAll(
@@ -419,44 +449,193 @@
     });
   }
   function ownsHorizontalGesture(target) {
-    if (target.closest(".daily-tabs, .mobile-nav, pre, code, table, input, textarea, select, [contenteditable]")) return true;
+    if (target.closest(".daily-tabs, .mobile-nav, pre, code, table, .diagram, .mermaid, input, textarea, select, [contenteditable]")) return true;
     for (let el = target; el; el = el.parentElement) {
       if (el.scrollWidth > el.clientWidth + 4 && /^(auto|scroll)$/.test(getComputedStyle(el).overflowX)) return true;
     }
     return false;
   }
+  const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
   const touchOptions = { passive: true, capture: true };
-  document.addEventListener("touchstart", function (ev) {
+  const translate = x => "translate3d(" + x + "px,0,0)";
+
+  function clearSwipe() {
+    document.removeEventListener("touchmove", moveSwipe, true);
+    if (!swipe) return;
+    const s = swipe;
     swipe = null;
+    if (s.animations) s.animations.forEach(animation => animation.cancel());
+    if (s.preview) s.preview.remove();
+    if (s.locked && !s.reduce) {
+      // Synchronize pending CSSOM writes before removing the inline style in Chromium.
+      s.body.getAttribute("style");
+      for (const [attr, value] of Object.entries(s.original)) {
+        if (value === null) s.body.removeAttribute(attr);
+        else s.body.setAttribute(attr, value);
+      }
+    }
+  }
+
+  function showNeighbour(s, target) {
+    if (s.preview) s.preview.remove();
+    s.preview = null;
+    s.target = target;
+    if (!target || s.reduce) return;
+    const preview = document.createElement("div");
+    preview.className = "track-preview";
+    preview.setAttribute("aria-hidden", "true");
+    preview.setAttribute("inert", "");
+    preview.style.top = s.top + "px";
+    preview.style.bottom = s.bottomInset + "px";
+    const content = document.createElement("div");
+    content.className = "track-preview-content";
+    preview.appendChild(content);
+    document.body.appendChild(preview);
+    s.preview = preview;
+    const track = target.dataset.track;
+    loadReport(state.date, track).then(function (report) {
+      if (!preview.isConnected) return;
+      // Strip anchors and account/keyboard hooks before attaching any preview cards.
+      const template = document.createElement("template");
+      template.innerHTML = renderReportBody(report, { track: track });
+      template.content.querySelectorAll("[id]").forEach(el => el.removeAttribute("id"));
+      template.content.querySelectorAll("[data-card]").forEach(function (card) {
+        card.removeAttribute("data-card");
+        for (const name of card.getAttributeNames()) {
+          if (name.startsWith("data-paper-")) card.removeAttribute(name);
+        }
+      });
+      content.appendChild(template.content);
+      // The clipped preview scrolls independently. The browser clamps short reports
+      // to their last screenful, or to zero if the entire report fits.
+      preview.scrollTop = s.top - s.reportTop;
+    }).catch(function () {}); // Real navigation handles failures and offers retry.
+  }
+
+  function moveSwipe(ev) {
+    const s = swipe;
+    if (ev.touches.length !== 1) return clearSwipe();
+    const t = ev.touches[0];
+    const dx = swipeDistance(s, t), dy = t.clientY - s.y;
+    if (!s.locked) {
+      if (Math.max(Math.abs(dx), Math.abs(dy)) < 9) return;
+      if (Math.abs(dy) >= Math.abs(dx)) return clearSwipe();
+      s.locked = true;
+      if (!s.reduce) {
+        s.reportTop = s.body.getBoundingClientRect().top;
+        s.top = Math.max(s.reportTop, document.querySelector(".navwrap").getBoundingClientRect().bottom,
+          s.active.parentElement.getBoundingClientRect().bottom);
+        s.bottomInset = window.innerHeight - reportViewportBottom();
+        s.original = { style: s.body.getAttribute("style"), class: s.body.getAttribute("class") };
+        s.body.classList.add("paging");
+      }
+    }
+    if (ev.cancelable) ev.preventDefault();
+    sampleSwipe(s, dx, ev.timeStamp);
+    const direction = dx < 0 ? -1 : 1;
+    if (direction !== s.direction) {
+      s.direction = direction;
+      showNeighbour(s, direction < 0 ? s.active.nextElementSibling : s.active.previousElementSibling);
+    }
+    if (s.reduce) return;
+    positionPanels(s, s.target ? dx : dx * 0.27);
+  }
+
+  function swipeDistance(s, touch) {
+    return Math.max(-s.width, Math.min(s.width, touch.clientX - s.x));
+  }
+
+  function positionPanels(s, offset) {
+    s.offset = offset;
+    s.body.style.transform = translate(offset);
+    if (s.preview) s.preview.style.transform = translate(offset - s.direction * s.width);
+  }
+
+  function sampleSwipe(s, x, time) {
+    const samples = s.samples;
+    const last = samples[samples.length - 1];
+    if (x === last.x) return;
+    s.lastDirection = Math.sign(x - last.x);
+    samples.push({ x, time });
+    // Keep an earlier point even when the browser coalesces several moves into one.
+    while (samples.length > 2 && samples[1].time <= time - 100) samples.shift();
+  }
+
+  function isFlick(s, releaseTime) {
+    const samples = s.samples;
+    const last = samples[samples.length - 1];
+    if (releaseTime - last.time > 80 || s.lastDirection !== s.direction) return false;
+    // Measure motion up to the last move, excluding the delay before touchend.
+    let i = samples.length - 2;
+    while (i > 0 && last.time - samples[i].time < 60) i--;
+    const first = samples[i];
+    return (last.x - first.x) * s.direction / Math.max(1, last.time - first.time) >= 0.35;
+  }
+
+  function finishSwipe(s, commit) {
+    if (swipe !== s) return;
+    const navigate = commit && s.target.isConnected && !overlayOpen();
+    clearSwipe();
+    if (navigate) {
+      suppressClickUntil = performance.now() + 450;
+      swipeScrollY = window.scrollY;
+      try { s.target.click(); } finally { swipeScrollY = 0; }
+    }
+  }
+
+  document.addEventListener("touchstart", function (ev) {
+    const settling = swipe && swipe.animations && ev.touches.length === 1;
+    if (!settling) clearSwipe();
     suppressClickUntil = 0;
     if (!mobileDaily.matches || state.view !== "daily" || ev.touches.length !== 1) return;
     const t = ev.touches[0];
     if (t.clientX < 24 || t.clientX > window.innerWidth - 24) return;
-    const row = document.querySelector(".daily-tabs");
-    if (!row || overlayOpen() || ownsHorizontalGesture(ev.target)) return;
-    swipe = { row: row, x: t.clientX, y: t.clientY, time: ev.timeStamp };
-  }, touchOptions);
-  document.addEventListener("touchmove", function (ev) {
-    if (swipe && (ev.touches.length !== 1 || Math.abs(ev.touches[0].clientY - swipe.y) > 48)) swipe = null;
-  }, touchOptions);
-  document.addEventListener("touchcancel", function () { swipe = null; }, touchOptions);
-  document.addEventListener("touchend", function (ev) {
-    const start = swipe;
-    swipe = null;
-    if (!start || ev.touches.length || ev.changedTouches.length !== 1 || ev.timeStamp - start.time > 800 ||
-        !mobileDaily.matches || state.view !== "daily" || !start.row.isConnected) return;
-    const dx = ev.changedTouches[0].clientX - start.x;
-    const dy = Math.abs(ev.changedTouches[0].clientY - start.y);
-    if (Math.abs(dx) < 56 || dy > 48 || Math.abs(dx) <= dy * 1.5 || overlayOpen()) return;
-    const active = start.row.querySelector(".track-tab.active");
-    if (!active) return;
-    const target = dx < 0 ? active.nextElementSibling : active.previousElementSibling;
-    // The delegated click rebuilds the row synchronously. Preserve its offset for the animation.
-    if (target && target.matches("a.track-tab[data-track]")) {
-      swipeScrollLeft = start.row.scrollLeft;
-      try { target.click(); } finally { swipeScrollLeft = null; }
+    const active = document.querySelector(".daily-tabs .track-tab.active");
+    const body = document.getElementById("report-body");
+    if (!active || !body || overlayOpen() || ownsHorizontalGesture(ev.target)) return;
+    let start = 0;
+    if (settling) {
+      // Freeze the composited frame, then continue from that exact displacement.
+      const offset = new DOMMatrixReadOnly(getComputedStyle(body).transform).m41;
+      swipe.animations.forEach(function (animation) {
+        animation.onfinish = null;
+        animation.cancel();
+      });
+      swipe.animations = null;
+      positionPanels(swipe, offset);
+      start = swipe.target ? offset : offset / 0.27;
+    } else {
+      swipe = { active, body, width: window.innerWidth, reduce: reducedMotion.matches };
     }
+    swipe.x = t.clientX - start;
+    swipe.y = t.clientY;
+    swipe.lastDirection = 0;
+    swipe.samples = [{ x: start, time: ev.timeStamp }];
+    document.addEventListener("touchmove", moveSwipe, { passive: false, capture: true });
+  }, touchOptions);
+  document.addEventListener("touchcancel", () => clearSwipe(), touchOptions);
+  mobileDaily.addEventListener("change", function () { if (!mobileDaily.matches) clearSwipe(); });
+  document.addEventListener("touchend", function (ev) {
+    const s = swipe;
+    if (!s || s.animations) return;
+    document.removeEventListener("touchmove", moveSwipe, true);
+    if (!s.locked || ev.touches.length || ev.changedTouches.length !== 1 || overlayOpen()) return clearSwipe();
     suppressClickUntil = performance.now() + 450;
+    const dx = swipeDistance(s, ev.changedTouches[0]);
+    sampleSwipe(s, dx, ev.timeStamp);
+    const commit = s.target && Math.sign(dx) === s.direction &&
+      (Math.abs(dx) > s.width * 0.3 || isFlick(s, ev.timeStamp));
+    if (s.reduce) return finishSwipe(s, commit);
+
+    const end = commit ? s.direction * s.width : 0;
+    const timing = { duration: 280 + 60 * Math.abs(end - s.offset) / s.width,
+      easing: "cubic-bezier(0.22, 1, 0.36, 1)", fill: "forwards" };
+    function settle(panel, to) {
+      return panel.animate([{ transform: panel.style.transform }, { transform: translate(to) }], timing);
+    }
+    s.animations = [settle(s.body, end)];
+    if (s.preview) s.animations.push(settle(s.preview, end - s.direction * s.width));
+    s.animations[0].onfinish = () => finishSwipe(s, commit);
   }, touchOptions);
   // A compatibility click can hit a different card after render. A new touch starts a fresh tap.
   document.addEventListener("click", function (ev) {
@@ -467,6 +646,8 @@
   }, true);
 
   function renderShell(r) {
+    const oldRow = mobileDaily.matches && !reducedMotion.matches && document.querySelector(".daily-tabs");
+    const previousLeft = oldRow ? oldRow.scrollLeft : null;
     const main = document.getElementById("main");
     const day = DATA.days[r.idx];
     const meta = day.meta || {};
@@ -483,15 +664,19 @@
       // 2026-10-26 (Felix: "存在的意义是什么"): the "standalone report ↗ · 深度解读 N 篇 →" row under the
       // report is gone; the old standalone report pages are now redirect stubs to /<date>/<track>/, 深度解读 is in the nav.
       '<div id="report-body"><div class="empty-state"><span class="spinner"></span></div></div>';
+    // Keep the document tall through the shell's layout reads until the report replaces the spinner.
+    if (swipeScrollY) {
+      main.querySelector("#report-body .empty-state").style.minHeight = (swipeScrollY + window.innerHeight) + "px";
+    }
     placeDailyPicker();
     const tabsRow = main.querySelector(".daily-tabs");
     const active = tabsRow.querySelector(".active");
     if (active && tabsRow.scrollWidth > tabsRow.clientWidth) {
       const left = active.getBoundingClientRect().left - tabsRow.getBoundingClientRect().left +
         (active.offsetWidth - tabsRow.clientWidth) / 2;
-      if (swipeScrollLeft === null) tabsRow.scrollLeft = left;
+      if (previousLeft === null) tabsRow.scrollLeft = left;
       else {
-        tabsRow.scrollLeft = swipeScrollLeft;
+        tabsRow.scrollLeft = previousLeft;
         tabsRow.scrollTo({ left: left, behavior: "smooth" });
       }
     }
@@ -500,11 +685,15 @@
 
   function loadReport(date, track) {
     const key = date + "/" + track;
-    if (reportCache[key]) return Promise.resolve(reportCache[key]);
-    return fetch(reportDataHref(date, track), { cache: "no-store" }).then(function (res) {
+    if (reportCache[key]) return reportCache[key];
+    reportCache[key] = fetch(reportDataHref(date, track), { cache: "no-store" }).then(function (res) {
       if (!res.ok) throw new Error("report_data.json " + res.status);
-      return res.json().then(function (json) { reportCache[key] = json; return json; });
+      return res.json();
+    }).catch(function (err) {
+      delete reportCache[key];
+      throw err;
     });
+    return reportCache[key];
   }
 
   let renderSeq = 0;
@@ -592,6 +781,7 @@
   }
   const homeNotes = document.getElementById("home-notes");
   function render() {
+    clearSwipe();
     // A mobile daily picker lives outside #main, which is replaced on navigation.
     const previousPicker = document.querySelector(".nav > #date-nav");
     if (previousPicker) previousPicker.remove();
@@ -623,6 +813,7 @@
     }
     if (route.archive) setPicker(true);
     const seq = ++renderSeq;
+    const savedY = swipeScrollY;
     loadReport(r.date, r.track)
       .then(function (report) {
         if (seq !== renderSeq) return; // user switched again meanwhile
@@ -630,14 +821,26 @@
         body.innerHTML = renderReportBody(report, r);
         document.dispatchEvent(new Event("pd:report"));
         measureXp(body);
+        if (savedY) {
+          const reportBottom = body.getBoundingClientRect().bottom + window.scrollY;
+          const destination = reportBottom >= savedY + reportViewportBottom() ? savedY : 0;
+          if (window.scrollY !== destination) window.scrollTo(0, destination);
+        }
         if (route.focus) focusPaper(route.focus);
       })
       .catch(function (err) {
         if (seq !== renderSeq) return;
+        if (savedY) window.scrollTo(0, 0);
         document.getElementById("report-body").innerHTML =
           '<div class="empty-state"><h3>Failed to load report</h3><p>' + escapeHtml(String(err)) +
           '</p><p><a class="open-raw" href="' + escapeHtml(BASE + dayPath(r.date, r.track)) + '" onclick="location.reload();return false">Reload</a></p></div>';
       });
+    if (mobileDaily.matches) {
+      const index = r.tracks.indexOf(r.track);
+      [r.tracks[index - 1], r.tracks[index + 1]].forEach(function (track) {
+        if (track) loadReport(r.date, track).catch(function () {});
+      });
+    }
     // Warm the cache for the neighbouring (older) day so prev-clicks feel instant.
     const older = DATA.days[r.idx + 1];
     if (older) loadReport(older.date, orderTracks(older.tracks)[0]).catch(function () {});
@@ -739,8 +942,8 @@
       TR('<button class="date-nav-btn" type="button" data-week-prev title="上一周 (更早)" aria-label="上一周"', '<button class="date-nav-btn" type="button" data-week-prev title="Previous week" aria-label="Previous week"') + (r.idx >= n - 1 ? " disabled" : "") + ">&#8249;</button>" +
       '<div class="date-label" id="date-label" role="button" tabindex="0" aria-haspopup="listbox" aria-expanded="' +
       (state.pickerOpen ? "true" : "false") + TR('" title="选择周">', '" title="Pick a week">') +
-      '<span class="weekly-range">' + escapeHtml(weekRangeLabel(w)) + "</span>" +
-      TR('<span class="date-weekday">(第', '<span class="date-weekday">(W') + escapeHtml(w.iso_week) + TR("周)</span>", ")</span>") +
+      '<span class="weekly-range">' + TR("第", "W") + escapeHtml(w.iso_week) + TR("周", "") + " · " +
+      escapeHtml(w.week_start.slice(5).replace("-", ".")) + "–" + escapeHtml(w.week_end.slice(5).replace("-", ".")) + "</span>" +
       '<span class="date-caret' + (state.pickerOpen ? " open" : "") + '">&#9660;</span>' +
       (live ? TR('<span class="date-latest-tag weekly-live-tag">进行中</span>', '<span class="date-latest-tag weekly-live-tag">In progress</span>') : r.idx === 0 ? TR('<span class="date-latest-tag">最新</span>', '<span class="date-latest-tag">Latest</span>') : "") +
       "</div>" +
@@ -759,20 +962,27 @@
     const tabs = weekTracks(r.week).map(function (t) {
       const c = counts[t] || 0;
       return '<a class="track-tab ' + trackClass(t) + (t === r.track ? " active" : "") + (c ? "" : " weekly-empty-tab") + '" data-track="' +
-        escapeHtml(t) + '" href="' + weekPath(r.week, t) + '"' + trackTitle(t) + '><b>' + escapeHtml(trackLabel(t)) +
-        TR('</b><span class="rs">本周去重 <em>', '</b><span class="rs">unique this week <em>') + escapeHtml(c) + TR("</em> 篇</span></a>", "</em> papers</span></a>");
+        escapeHtml(t) + '" href="' + weekPath(r.week, t) + '"' + trackTitle(t) + (t === r.track ? ' aria-current="page"' : "") +
+        '><b>' + escapeHtml(TR(TRACK_ZH[t] || trackLabel(t), trackLabel(t))) + '</b><em>' + escapeHtml(c) + '</em></a>';
     }).join("");
-    const w = r.week;
+    const previous = main.querySelector(".weekly-tabs");
+    const offset = previous && previous.scrollLeft;
     main.innerHTML =
-      '<div class="wkhead"><div class="k">Weekly Top ' + escapeHtml(DATA.weekly_top_n || 10) + TR(" · 第", " · W") + escapeHtml(w.iso_week) + TR("周</div>", "</div>") +
-      "<h2>" + escapeHtml(w.week_start.slice(5).replace("-", ".")) + "–" + escapeHtml(w.week_end.slice(5).replace("-", ".")) + "</h2>" +
-      '<div class="wk-sel">' + renderWeekNav(r) + "</div>" +
-      '<p id="wk-stats">' + escapeHtml(w.day_count) + TR(" 期日报 · ", " issues · ") + escapeHtml(trackLabel(r.track)) + TR(" 本周去重 ", " unique this week: ") + escapeHtml(counts[r.track] || 0) + TR(" 篇 · 按偏好调整分</p></div>", " · by adjusted score</p></div>") +
+      '<div class="daily-controls weekly-controls"><div class="ribbon track-tabs daily-tabs weekly-tabs">' + tabs + '</div>' +
+      '<div class="issue-bar">' + renderWeekNav(r) + '</div></div>' +
       (r.notice ? '<div class="pages-notice">' + escapeHtml(r.notice) + "</div>" : "") +
-      '<div class="ribbon track-tabs" role="tablist">' + tabs + "</div>" +
-      '<div id="report-body"><div class="empty-state"><span class="spinner"></span></div></div>';
-      // 2026-10-26 (Felix): the weekly sort-rule row (adjusted_score … · 今日 → · 深度解读 →) is gone
+      '<div class="weekly-pager"><div id="report-body"><div class="empty-state"><span class="spinner"></span></div></div></div>';
     setBodyTrack(r.track);
+    const row = main.querySelector(".weekly-tabs");
+    const active = row.querySelector(".active");
+    if (active && row.scrollWidth > row.clientWidth) {
+      const left = active.getBoundingClientRect().left - row.getBoundingClientRect().left +
+        (active.offsetWidth - row.clientWidth) / 2;
+      if (previous && !weeklyReduced.matches) {
+        row.scrollLeft = offset;
+        row.scrollTo({ left: left, behavior: "smooth" });
+      } else row.scrollLeft = left;
+    }
   }
 
   function shortDay(d) { return d.slice(5) + " " + weekdayChinese(d); }
@@ -789,9 +999,10 @@
         (a.rank != null ? TR(" · 当日 #", " · #") + escapeHtml(a.rank) : "") + "</a>";
     }).join("");
     const dr = paper.deep_reading && paper.deep_reading.status === "completed" ? paper.deep_reading : null;
-    let chips = venueHtml(paper) + subareaHtml(paper, track) + compHtml(paper, 3).map(function (c) { return '<span class="chip">' + c + "</span>"; }).join("");
-    if (dr) chips += deepChip(dr);
+    const dive = dr && dr.slug ? deepPath(dr.slug) : "";
+    const chips = venueHtml(paper) + subareaHtml(paper, track) + compHtml(paper, 3).map(function (c) { return '<span class="chip">' + c + "</span>"; }).join("");
     const dl = dimLine(paper.scores);
+    const titles = cardTitles(paper);
     const first = paper.best_date ? TR("首见 ", "First seen ") + escapeHtml(shortDay(paper.best_date)) : "";
     return {
       pid: pid,
@@ -800,7 +1011,9 @@
       meta: '<div class="foot">' + [first, escapeHtml(paperSource(paper)), paper.published ? escapeHtml(paper.published) : ""]
         .filter(Boolean).join(" · ") + (dl ? ' · <span class="score-detail">' + dl + "</span>" : "") + "</div>",
       apps: TR('<div class="dr-appearances weekly-appearances">出现于日报：', '<div class="dr-appearances weekly-appearances">Appeared in: ') + apps + "</div>",
-      title: '<a href="' + escapeHtml(paper.url || "#") + '" target="_blank" rel="noopener">' + escapeHtml(paper.title || "Untitled") + "</a>",
+      title: cardTitle(titles.heading, dive, paper.url),
+      footer: cardFooter(paper, dive, true),
+      subtitle: titles.subtitle,
     };
   }
 
@@ -813,11 +1026,11 @@
       '<div class="pod g' + n + " weekly-card " + trackClass(track) + '" id="paper-' + escapeHtml(k.pid) + '" ' + paperAttrs(paper, track) + ' data-card>' +
       '<div class="ph"><span class="medal m' + n + ' weekly-rank weekly-rank-' + n + '">' + n + TR('</span><span class="big badge" title="周榜排序分 (adjusted_score，缺失时为 total_score)">', '</span><span class="big badge" title="Weekly rank score (adjusted_score, else total_score)">') +
       fmt2(paper.rank_score) + "</span></div>" +
-      '<h4 class="card-title">' + k.title + "</h4>" +
+      '<h4 class="card-title">' + k.title + "</h4>" + k.subtitle +
       (k.chips ? "<div>" + k.chips + "</div>" : "") +
       '<div class="paper-body">' + sum + "</div>" +
       (ins ? '<div class="ins">' + xpBlock(ins) + "</div>" : "") +
-      k.scoreLine + k.meta + k.apps + "</div>"
+      k.scoreLine + k.meta + k.apps + k.footer + "</div>"
     );
   }
 
@@ -828,36 +1041,131 @@
     return (
       '<div class="rr weekly-card ' + trackClass(track) + '" id="paper-' + escapeHtml(k.pid) + '" ' + paperAttrs(paper, track) + ' data-card>' +
       '<span class="weekly-rank weekly-rank-' + escapeHtml(paper.weekly_rank) + '">' + escapeHtml(paper.weekly_rank) + "</span>" +
-      '<div class="rr-body"><h5 class="card-title">' + k.title + "</h5>" +
+      '<div class="rr-body"><h5 class="card-title">' + k.title + "</h5>" + k.subtitle +
       (k.chips ? "<div>" + k.chips + "</div>" : "") + k.meta +
       (body ? '<div class="paper-body">' + xpBlock(body, "sum") + "</div>" : "") +
       k.scoreLine + k.apps + "</div>" +
-      TR('<span class="s badge" title="周榜排序分">', '<span class="s badge" title="Weekly rank score">') + fmt2(paper.rank_score) + "</span></div>"
+      TR('<span class="s badge" title="周榜排序分">', '<span class="s badge" title="Weekly rank score">') + fmt2(paper.rank_score) + "</span>" + k.footer + "</div>"
     );
   }
 
   function renderWeeklyBody(r, wk) {
     const td = (wk.tracks || {})[r.track] || { papers: [], raw_count: 0, unique_count: 0, days: [] };
     const papers = td.papers || [];
-    const stats = document.getElementById("wk-stats");
-    if (stats) {
-      stats.textContent = (td.days || []).length + TR(" 期日报 · ", " issues · ") + trackLabel(r.track) + " " + td.raw_count + TR(" 条入选 → 去重 ", " picks → ") +
-        td.unique_count + TR(" 篇 · 显示 Top ", " unique · showing top ") + papers.length + TR(" · 按偏好调整分", " · by adjusted score");
-    }
     const dayLinks = (td.days || []).map(function (d) { return '<a href="' + dayPath(d, r.track) + '">' + escapeHtml(shortDay(d)) + "</a>"; }).join(" · ");
-    const head = dayLinks ? TR('<div class="wkhead" style="margin:12px 0 0"><div class="weekly-days">当周日报：', '<div class="wkhead" style="margin:12px 0 0"><div class="weekly-days">Issues this week: ') + dayLinks + "</div></div>" : "";
+    const footer = dayLinks ? '<div class="weekly-days">' + TR("当周日报：", "Issues this week: ") + dayLinks + "</div>" : "";
     if (!papers.length) {
       const msg = (td.days || []).length
         ? TR("本周该方向的日报没有入选论文。", "No papers selected for this track this week.")
         : TR("本周 ", "Week ") + escapeHtml(weekRangeLabel(r.week)) + TR(" 没有 ", " has no ") + escapeHtml(trackLabel(r.track)) + TR(" 日报", " issues") +
-          (r.week.days.length ? TR("（本周日报日期：", " (issue dates: ") + r.week.days.map(shortDay).map(escapeHtml).join(TR("、", ", ")) + TR("）", ")") : "") + TR("。", ".");
-      return head + TR('<div class="empty-state"><span class="icon">📭</span><h3>暂无周榜数据</h3><p>', '<div class="empty-state"><span class="icon">📭</span><h3>No weekly data</h3><p>') + msg + "</p></div>";
+          ((r.week.days || []).length ? TR("（本周日报日期：", " (issue dates: ") + r.week.days.map(shortDay).map(escapeHtml).join(TR("、", ", ")) + TR("）", ")") : "") + TR("。", ".");
+      return TR('<div class="empty-state"><span class="icon">📭</span><h3>暂无周榜数据</h3><p>', '<div class="empty-state"><span class="icon">📭</span><h3>No weekly data</h3><p>') + msg + "</p></div>" + footer;
     }
     const top = papers.slice(0, 3), rest = papers.slice(3);
-    return head +
-      '<div class="podium">' + top.map(function (p) { return renderPodium(p, r.track); }).join("") + "</div>" +
+    return '<div class="podium">' + top.map(function (p) { return renderPodium(p, r.track); }).join("") + "</div>" +
       (rest.length ? TR('<div class="secT"><h3>第 4 – ', '<div class="secT"><h3>#4 – ') + papers.length + TR(' 名</h3><span>&#128214; = 已有深度解读 · 点击日期回到当日日报</span></div>', '</h3><span>&#128214; = has a deep dive · click a date to open that issue</span></div>') +
-        '<div class="rest">' + rest.map(function (p) { return renderRow(p, r.track); }).join("") + "</div>" : "");
+        '<div class="rest">' + rest.map(function (p) { return renderRow(p, r.track); }).join("") + "</div>" : "") + footer;
+  }
+
+  const weeklyReduced = window.matchMedia("(prefers-reduced-motion: reduce)");
+
+  function bindWeeklyPager(body, r, wk) {
+    const pager = body.parentElement;
+    const active = document.querySelector(".weekly-tabs .active");
+    let drag = null;
+
+    function reset() {
+      if (!drag) return;
+      clearTimeout(drag.timer);
+      if (drag.preview) drag.preview.remove();
+      body.style.transition = "";
+      body.style.transform = "";
+      drag = null;
+    }
+
+    function translate(panel, x) {
+      panel.style.transform = "translate3d(" + x + "px,0,0)";
+    }
+
+    function position(dx) {
+      const side = dx < 0 ? 1 : -1;
+      if (side !== drag.side) {
+        drag.side = side;
+        drag.target = side === 1 ? active.nextElementSibling : active.previousElementSibling;
+        if (drag.preview) drag.preview.remove();
+        drag.preview = null;
+        if (drag.target && !drag.reduced) {
+          const preview = document.createElement("div");
+          preview.className = "weekly-preview";
+          preview.setAttribute("aria-hidden", "true");
+          preview.setAttribute("inert", "");
+          preview.innerHTML = renderWeeklyBody({ week: r.week, track: drag.target.dataset.track }, wk);
+          // Decorate only this detached list. The real report event belongs to navigation.
+          document.dispatchEvent(new CustomEvent("pd:weekly-preview", { detail: preview }));
+          preview.querySelectorAll("[id]").forEach(function (el) { el.removeAttribute("id"); });
+          pager.append(preview);
+          measureXp(preview);
+          drag.preview = preview;
+        }
+      }
+      if (drag.reduced) return;
+      translate(body, drag.target ? dx : dx * 0.3);
+      if (drag.preview) translate(drag.preview, dx + side * drag.width);
+    }
+
+    pager.addEventListener("touchstart", function (ev) {
+      if (ev.touches.length !== 1) return reset();
+      if (drag || !mobileDaily.matches || !active || ownsHorizontalGesture(ev.target) || overlayOpen()) return;
+      const t = ev.touches[0];
+      if (t.clientX < 24 || t.clientX > window.innerWidth - 24) return;
+      drag = { x: t.clientX, y: t.clientY, width: pager.clientWidth, reduced: weeklyReduced.matches,
+        samples: [{ x: t.clientX, time: ev.timeStamp }] };
+    }, touchOptions);
+
+    pager.addEventListener("touchmove", function (ev) {
+      if (!drag || drag.timer) return;
+      if (ev.touches.length !== 1 || !mobileDaily.matches) return reset();
+      const t = ev.touches[0];
+      const dx = t.clientX - drag.x, dy = t.clientY - drag.y;
+      if (!drag.side) {
+        if (Math.max(Math.abs(dx), Math.abs(dy)) < 9) return;
+        if (Math.abs(dx) <= Math.abs(dy)) return reset();
+      }
+      drag.samples.push({ x: t.clientX, time: ev.timeStamp });
+      while (drag.samples[0].time < ev.timeStamp - 100) drag.samples.shift();
+      position(dx);
+    }, touchOptions);
+
+    pager.addEventListener("touchcancel", reset, touchOptions);
+    pager.addEventListener("touchend", function (ev) {
+      if (!drag || drag.timer) return;
+      if (!drag.side || ev.touches.length || ev.changedTouches.length !== 1 ||
+          !mobileDaily.matches || overlayOpen()) return reset();
+      suppressClickUntil = performance.now() + 450;
+      const x = ev.changedTouches[0].clientX;
+      const dx = x - drag.x;
+      position(dx);
+      const sample = drag.samples.find(function (s) { return ev.timeStamp - s.time <= 100; });
+      const elapsed = sample && ev.timeStamp - sample.time;
+      const vx = elapsed ? (x - sample.x) / elapsed : 0;
+      const commit = drag.target && (Math.abs(dx) > drag.width * 0.3 || vx * Math.sign(dx) > 0.35);
+      function finish() {
+        const target = drag.target;
+        reset();
+        if (commit && target.isConnected && mobileDaily.matches && !overlayOpen()) target.click();
+      }
+      if (drag.reduced) return finish();
+      // Flush the final finger position before transitioning both panels together.
+      body.getBoundingClientRect();
+      const transition = "transform 300ms cubic-bezier(0.22, 1, 0.36, 1)";
+      body.style.transition = transition;
+      translate(body, commit ? -drag.side * drag.width : 0);
+      if (drag.preview) {
+        drag.preview.style.transition = transition;
+        translate(drag.preview, commit ? 0 : drag.side * drag.width);
+      }
+      drag.timer = setTimeout(finish, 320);
+    }, touchOptions);
   }
 
   function loadWeek(monday) {
@@ -890,6 +1198,7 @@
         if (seq !== renderSeq) return;
         const body = document.getElementById("report-body");
         body.innerHTML = renderWeeklyBody(r, wk);
+        bindWeeklyPager(body, r, wk);
         document.dispatchEvent(new Event("pd:report"));
         measureXp(body);
       })

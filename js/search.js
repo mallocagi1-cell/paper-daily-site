@@ -52,6 +52,109 @@
   }
   setupRail();
 
+  function setupMobileTabs() {
+    const bar = document.querySelector(".mobile-nav");
+    if (!bar) return;
+    const links = Array.from(bar.querySelectorAll("a[data-tab]"));
+    const initial = bar.querySelector("[aria-current]");
+    function select(tab, optimistic = false) {
+      // Keep the same speculation candidates until navigation commits. Removing the
+      // destination from the rule cancels an in-flight Chromium prefetch.
+      const current = bar.querySelector("[data-departing]") || bar.querySelector("[aria-current]");
+      for (const link of links) {
+        link.toggleAttribute("data-departing", optimistic && link === current);
+        link.toggleAttribute("data-pending", optimistic && link === tab);
+        if (link === tab) link.setAttribute("aria-current", "page");
+        else link.removeAttribute("aria-current");
+      }
+    }
+    // A cached SPA document can have moved between daily, weekly and archive.
+    function restore() {
+      const path = location.pathname.replace(/^\/(en\/)?/, "").replace(/index\.html$/, "");
+      if (!path || /^\d{4}-\d{2}-\d{2}\//.test(path)) select(links.find(a => a.dataset.tab === "reports"));
+      else if (path.startsWith("weekly/")) select(links.find(a => a.dataset.tab === "weekly"));
+      else select(path === "archive/" ? null : initial);
+    }
+    let pressed = null, rollback;
+    function clearPress() {
+      clearTimeout(rollback);
+      if (pressed) pressed.removeAttribute("data-pressed");
+      pressed = null;
+    }
+    function cancel() {
+      if (!pressed) return;
+      clearPress();
+      restore();
+    }
+    function plainActivation(event, link) {
+      return link && !event.defaultPrevented && !event.metaKey && !event.ctrlKey &&
+        !event.shiftKey && !event.altKey && (!link.target || link.target === "_self") &&
+        !link.hasAttribute("download") && (event.touches || event.button === 0);
+    }
+    function press(event) {
+      const link = event.target.closest("a[data-tab]");
+      if (event.isPrimary === false || (event.touches && event.touches.length > 1)) return cancel();
+      if (!plainActivation(event, link) || (pressed === link && link.hasAttribute("data-pressed"))) return;
+      cancel();
+      warm(link);
+      pressed = link;
+      link.setAttribute("data-pressed", "");
+      if (!link.hasAttribute("aria-current")) select(link, true);
+    }
+    function move(event) {
+      if (!pressed) return;
+      // Touch pointers stay captured by the original link even when dragged away.
+      const point = event.touches ? event.touches[0] : event;
+      if (!point || !pressed.contains(document.elementFromPoint(point.clientX, point.clientY))) cancel();
+    }
+    function release() {
+      if (!pressed) return;
+      pressed.removeAttribute("data-pressed");
+      clearTimeout(rollback);
+      rollback = setTimeout(cancel, 400); // Allow a delayed compatibility click.
+    }
+    bar.addEventListener("pointerdown", press, {passive: true});
+    bar.addEventListener("touchstart", press, {passive: true});
+    document.addEventListener("touchstart", event => {
+      if (event.touches.length > 1) cancel();
+    }, {passive: true, capture: true});
+    for (const type of ["pointermove", "touchmove"]) document.addEventListener(type, move, {passive: true});
+    for (const type of ["pointerup", "touchend"]) document.addEventListener(type, release, {passive: true});
+    for (const type of ["pointercancel", "touchcancel", "contextmenu", "scroll"]) {
+      document.addEventListener(type, cancel, {passive: true, capture: true});
+    }
+    window.addEventListener("pageshow", () => { clearPress(); restore(); });
+
+    // Keyboard activation has no preceding press. Let the browser and pages.js route all clicks.
+    bar.addEventListener("click", event => {
+      const link = event.target.closest("a[data-tab]");
+      if (!plainActivation(event, link)) return cancel();
+      clearPress();
+      if (!link.hasAttribute("aria-current")) select(link, true);
+      // A prevented SPA click may already have changed the URL.
+      requestAnimationFrame(() => { if (event.defaultPrevented && !pressed) restore(); });
+    });
+
+    // Moderate document rules already warm links on pointerdown.
+    const nativePrefetch = HTMLScriptElement.supports && HTMLScriptElement.supports("speculationrules");
+    const warmed = new Set();
+    function warm(link) {
+      const net = navigator.connection;
+      if (nativePrefetch || link.hasAttribute("aria-current") || link.hasAttribute("data-departing") ||
+          link.origin !== location.origin || warmed.has(link.href) ||
+          (net && (net.saveData || /2g$/.test(net.effectiveType)))) return;
+      warmed.add(link.href);
+      fetch(link.href, {credentials: "same-origin"}).catch(() => warmed.delete(link.href));
+    }
+    if (nativePrefetch) return;
+    window.addEventListener("load", () => {
+      function idle() { if (bar.offsetWidth) links.forEach(warm); }
+      if (window.requestIdleCallback) window.requestIdleCallback(idle);
+      else setTimeout(idle, 200);
+    }, {once: true});
+  }
+  setupMobileTabs();
+
   // ------------------------------------------------------------------ engine
   function norm(s) { s = String(s || ""); try { s = s.normalize("NFKC"); } catch (e) { /* old browsers */ } return s.toLowerCase(); }
   function esc(s) {
@@ -108,7 +211,7 @@
             var o = {};
             D.F.forEach(function (k, i) { o[k] = a[i]; });
             if (o.url === "@") o.url = "https://arxiv.org/abs/" + String(o.id).slice(6);
-            o.nt = norm(o.title); o.na = norm(o.authors); o.ns = norm(o.summary);
+            o.nt = norm(o.title) + (!EN && o.title_zh ? " " + norm(o.title_zh) : ""); o.na = norm(o.authors); o.ns = norm(o.summary);
             D.rows.push(o);
           });
           D.loaded[s.file] = "ok";
@@ -158,6 +261,11 @@
       seen[k] = x; uniq.push(x);
     });
     return uniq;
+  }
+  function cardTitles(r, ts) {
+    var original = mark(r.title, ts, 0);
+    if (EN || !r.title_zh || r.title_zh === r.title) return { heading: original, subtitle: "" };
+    return { heading: mark(r.title_zh, ts, 0), subtitle: '<span class="sub-en">' + original + '</span>' };
   }
   // highlight: map matches found in the normalised string back onto the original characters
   function mark(text, ts, maxLen, around) {
@@ -343,13 +451,14 @@
   }
   function ovRow(x, i) {
     var r = x.r, ts = terms(OV.st.q), href = deepHref(r) || reportHref(r);
+    var titles = cardTitles(r, ts);
     var yr = D.man && r.date.slice(0, 4) === D.man.latest_date.slice(0, 4);
     return '<li role="presentation"><a class="pr" role="option" id="pk-o' + i + '" data-i="' + i + '" href="' + esc(href) + '" style="--c:' + esc(D.colors[r.track] || "#888") + '"' +
       (i === OV.sel ? ' aria-selected="true"' : ' aria-selected="false"') + '>' +
-      '<span class="d" aria-hidden="true"></span><span class="t">' + mark(r.title, ts, 0) + "</span>" +
+      '<span class="d" aria-hidden="true"></span><span class="t">' + titles.heading + "</span>" +
       '<span class="r"><span>' + esc(yr ? r.date.slice(5) : r.date) + "</span>" +
       (r.deep ? '<span class="b" title="' + TR("深度解读", "Deep dive") + '">&#128214; ' + (r.minutes ? r.minutes + "′" : TR("深读", "deep")) + "</span>" : "") + "</span>" +
-      '<span class="s">' + esc(D.labels[r.track] || r.track) + " · " + mark(r.summary || r.authors || "", ts, 90, true) + "</span></a></li>";
+      titles.subtitle + '<span class="s">' + esc(D.labels[r.track] || r.track) + " · " + mark(r.summary || r.authors || "", ts, 90, true) + "</span></a></li>";
   }
   function ovRun() {
     if (!OV.el) return;
@@ -516,10 +625,10 @@
   }
   function openCard(newTab) {
     var c = document.querySelector(".kb-focus"); if (!c || !vis(c)) return false;
-    var a = c.querySelector("a.chip.deep, a.btn.w, a.dr-read-link, a[href*='papers/']") ||
-            c.querySelector("a[href*='arxiv.org/'], a[href*='openreview.net/']") || c.querySelector("h3 a, h4 a, .card-title a");
+    var a = c.querySelector("h2 a, h3 a, h4 a, h5 a, .pap-title a") || c.querySelector("a.chip.deep, a.btn.w, a.dr-read-link, a[href*='papers/']") ||
+            c.querySelector("a[href*='arxiv.org/'], a[href*='openreview.net/']");
     if (!a) return false;
-    if (newTab || a.target === "_blank") window.open(a.href, "_blank", "noopener"); else location.href = a.href;
+    if (newTab || a.target === "_blank") window.open(a.href, "_blank", "noopener,noreferrer"); else location.href = a.href;
     return true;
   }
   function deepStep(d) {
@@ -704,17 +813,22 @@
     chips();
   }
   function item(x) {
-    var r = x.r, ts = terms(state.q), report = reportHref(r), dh = deepHref(r), href = dh || report;
-    var src = r.url ? '<a href="' + esc(r.url) + '" target="_blank" rel="noopener">' + srcLabel(r.url) + " &#8599;</a>" : "";
+    var r = x.r, ts = terms(state.q), report = reportHref(r), dh = deepHref(r);
+    var titles = cardTitles(r, ts), title = titles.heading;
+    var external = r.url ? 'href="' + esc(r.url) + '" target="_blank" rel="noopener noreferrer"' : "";
+    var dest = dh ? 'href="' + esc(dh) + '"' : external;
+    if (dest) title = "<a " + dest + ">" + title + "</a>";
+    var src = external ? '<a ' + external + '>' + srcLabel(r.url) + " &#8599;</a>" : "";
+    var cta = dh ? '<a class="dr dive-cta" href="' + esc(dh) + '">📖 ' + TR("深度解读", "Deep dive") +
+      (r.minutes ? " · " + esc(r.minutes) + TR(" 分钟", " min") : "") + " →</a>" : "";
     var attrs = 'data-card data-paper-id="' + esc(r.id || r.url || r.title) + '" data-paper-title="' + esc(r.title) +
       '" data-paper-url="' + esc(r.url) + '" data-paper-track="' + esc(r.track) + '"';
     return '<li ' + attrs + ' class="t-' + esc(r.track) + '" style="--c:' + esc(D.colors[r.track] || "#888") + '"><div class="meta"><span class="tk">' + esc(D.labels[r.track] || r.track) + "</span>" +
       '<a class="sq-date" href="' + esc(report) + '">' + esc(r.date) + '</a><span aria-hidden="true">·</span><span class="sc" title="' + TR("综合分", "Score") + '">' + fmt2(r.score) + "</span>" +
-      (r.deep ? '<span aria-hidden="true">·</span><a class="dr" href="' + esc(dh) + '">&#128214; ' + TR("深度解读", "Deep dive") + (r.minutes ? " " + r.minutes + TR(" 分钟", " min") : "") + "</a>" : "") + "</div>" +
-      '<h3><a href="' + esc(href) + '">' + mark(r.title, ts, 0) + "</a></h3>" +
+      "</div><h3>" + title + "</h3>" + titles.subtitle +
       (r.summary ? "<p>" + mark(r.summary, ts, 220, true) + "</p>" : "") +
       (r.authors ? '<div class="au">' + mark(r.authors, ts, 140) + "</div>" : "") +
-      '<div class="more"><a href="' + esc(report) + '">' + TR("在日报中查看", "View in the daily issue") + "</a>" + (src ? " · " + src : "") + "</div></li>";
+      '<div class="row-foot"><div class="more"><a href="' + esc(report) + '">' + TR("在日报中查看", "View in the daily issue") + "</a>" + (src ? " · " + src : "") + "</div>" + cta + "</div></li>";
   }
   function describe(n) {
     var w = win(state), bits = [];
