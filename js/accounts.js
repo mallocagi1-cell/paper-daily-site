@@ -23,6 +23,8 @@
   const reactionLabels = library ? JSON.parse($(".pd-tabs").dataset.labels) : {};
   let user = null, lane = "all", signingOut = false;
   let index = new Map();
+  let waitingForIndex = library && !en;
+  if (library) loadIndex();
   let state = anonymous();
   let pending = [];
   let flushing = false;
@@ -69,7 +71,7 @@
       headers: body ? { "Content-Type": "application/json" } : {},
       body: body ? JSON.stringify(body) : undefined
     });
-    if (response.status === 401 && !path.startsWith("/auth/")) openLogin();
+    if (response.status === 401 && path !== "/me" && !path.startsWith("/auth/")) openLogin();
     if (!response.ok) throw new Error(response.status === 429 ? labels.limit :
       response.status === 400 ? labels.invalid : labels.offline);
     return response.json();
@@ -159,14 +161,41 @@
 
   const bell = $("#pd-bell"), panel = $("#pd-notices"), messages = $("#pd-messages");
   const authKey = "pd_auth_ui_v1";
+  let unreadTimer, refreshing = false, lastRefresh = 0, unreadVersion = 0;
   function setUnread(n) {
+    unreadVersion++;
     const badge = bell.querySelector("small");
     badge.hidden = !n;
     badge.textContent = n > 99 ? "99+" : String(n);
   }
 
+  async function refreshUnread() {
+    if (!user || document.visibilityState !== "visible" || refreshing || Date.now() - lastRefresh < 2500) return;
+    const account = user, version = unreadVersion;
+    refreshing = true;
+    lastRefresh = Date.now();
+    try {
+      const data = await request("/me");
+      if (user === account && version === unreadVersion && data.unread_notifications != null) {
+        setUnread(data.unread_notifications);
+      }
+    } catch {} // Keep the current badge until the next successful refresh.
+    finally { refreshing = false; }
+  }
+
+  function scheduleUnread() {
+    clearInterval(unreadTimer);
+    if (user && document.visibilityState === "visible") unreadTimer = setInterval(refreshUnread, 30000);
+  }
+  document.addEventListener("visibilitychange", () => {
+    scheduleUnread();
+    refreshUnread();
+  });
+  window.addEventListener("focus", refreshUnread);
+
   function showAccount(account) {
     user = account;
+    scheduleUnread();
     $(".pd-account [data-login]").hidden = !!user;
     profile.hidden = bell.hidden = !user;
     if (!user) {
@@ -195,7 +224,7 @@
   async function connect(account, unread) {
     showAccount(account);
     if (unread != null) setUnread(unread);
-    else request("/notifications").then(data => setUnread(data.unread_count)).catch(() => {});
+    else refreshUnread();
     if ($("#pd-editor")) initEditor();
     document.dispatchEvent(new CustomEvent("pd-account", { detail: account }));
     importing = true;
@@ -235,6 +264,50 @@
     node.textContent = text;
     parent.append(node);
     return node;
+  }
+
+  function applyIndex(data) {
+    index = new Map(Object.entries(data));
+    byPage.clear();
+    for (const [id, meta] of index) {
+      for (const path of [meta.deep_en, meta.deep_zh]) {
+        const slug = path?.match(/\/papers\/([^/]+)\/?$/);
+        if (slug) byPage.set(slug[1], id);
+      }
+    }
+  }
+
+  function loadIndex() {
+    const key = "pd_paper_meta_v1";
+    try {
+      const cached = JSON.parse(sessionStorage.getItem(key));
+      if (cached?.expires > Date.now()) {
+        applyIndex(cached.data);
+        waitingForIndex = false;
+        return;
+      }
+    } catch {}
+
+    const items = $("#pd-items");
+    function ready() {
+      waitingForIndex = false;
+      items.removeAttribute("aria-busy");
+      renderLibrary();
+    }
+    if (waitingForIndex) items.setAttribute("aria-busy", "true");
+    const timer = waitingForIndex && setTimeout(ready, 1700);
+    fetch("/data/paper-meta-index.json").then(response => {
+      if (!response.ok) throw new Error(response.status);
+      return response.json();
+    }).then(data => {
+      applyIndex(data);
+      try {
+        sessionStorage.setItem(key, JSON.stringify({ expires: Date.now() + 15 * 60 * 1000, data }));
+      } catch {} // The in-memory index still works when storage is full.
+    }).catch(() => {}).finally(() => {
+      clearTimeout(timer);
+      ready();
+    });
   }
 
   function hydrate(row) {
@@ -324,6 +397,7 @@
       tab.setAttribute("aria-pressed", tab.dataset.lane === lane);
       tab.querySelector("span").textContent = tab.dataset.lane === "all" ? total : state[tab.dataset.lane].length;
     }
+    if (waitingForIndex) return;
     const kinds = lane === "all" ? interactions : [lane];
     const rows = kinds.flatMap(kind =>
       state[kind].map(row => {
@@ -465,15 +539,17 @@
     };
   }
 
-  function openLogin(fromWelcome = false) {
+  function openLogin() {
     if (dialog.open) return;
     $("#pd-google").href = api + "/auth/google/start?next=" +
       encodeURIComponent(location.pathname + location.search + location.hash) + "&origin=" + encodeURIComponent(location.origin);
-    if (!fromWelcome) return dialog.showModal();
     // Prevent even transient focus during showModal, before a soft keyboard can open.
     const emailPanel = $("#pd-email-step");
     emailPanel.inert = true;
-    try { dialog.showModal(); }
+    try {
+      dialog.showModal();
+      $("#pd-close").focus();
+    }
     finally { emailPanel.inert = false; }
   }
   document.addEventListener("pd-login-request", () => openLogin());
@@ -523,7 +599,7 @@
     primary.onclick = () => {
       if (current !== last) return goTo(current + 1);
       dismiss();
-      openLogin(true);
+      openLogin();
     };
     welcome.oncancel = dismiss;
     welcome.onclick = event => { if (event.target === welcome) dismiss(); };
@@ -713,16 +789,6 @@
       else sort = button.value;
       render();
     });
-    fetch("/data/paper-meta-index.json").then(response => response.json()).then(data => {
-      index = new Map(Object.entries(data));
-      for (const [id, meta] of index) {
-        for (const path of [meta.deep_en, meta.deep_zh]) {
-          const slug = path?.match(/\/papers\/([^/]+)\/?$/);
-          if (slug) byPage.set(slug[1], id);
-        }
-      }
-      render();
-    }).catch(() => {}); // The saved title and URL remain usable offline.
   }
   document.addEventListener("pd:report", render);
   window.addEventListener("online", () => importing ? location.reload() : flush());
