@@ -1,12 +1,16 @@
 // Only closed event dimensions and sanitized first-party visit metadata leave the browser.
-(() => {
+(function startAnalytics() {
   "use strict";
   const localTest = ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname) &&
     window.__PD_ANALYTICS_TEST__ === true;
   const excluded = () => /^\/(?:en\/)?(?:monitor|moderation|settings)(?:\/|$)/i.test(location.pathname);
-  if ((!localTest && (navigator.webdriver || !["paper-daily.com", "www.paper-daily.com"].includes(location.hostname))) ||
-      navigator.doNotTrack === "1" || window.doNotTrack === "1" || document.visibilityState === "prerender" ||
-      document.prerendering || excluded()) return;
+  if ((!localTest && !["paper-daily.com", "www.paper-daily.com"].includes(location.hostname)) ||
+      navigator.doNotTrack === "1" || window.doNotTrack === "1" || excluded()) return;
+  if (document.visibilityState === "prerender" || document.prerendering === true) {
+    document.addEventListener("prerenderingchange", startAnalytics, { once: true });
+    return;
+  }
+  const automated = navigator.webdriver === true || window.callPhantom || window._phantom || window.__nightmare;
 
   const endpoint = "https://api.paper-daily.com/v1/e";
   // Keep these checks in sync on the client and at the ingestion boundary.
@@ -57,7 +61,7 @@
       source = attribution(saved);
     } else sessionStorage.setItem("pd_visit_v1", JSON.stringify({ sid, ...source }));
   } catch {}
-  const encode = events => JSON.stringify({ vid, sid, ...source, events });
+  const encode = events => JSON.stringify({ vid, sid, ...source, auto: automated ? 1 : undefined, events });
   const tracks = ["generative", "personalization", "retrieval", "infra", "embodied", "all"];
   const details = new Map(Object.entries({
     deep_complete: [], page_view: [], card_click: [], deep_open: [], track_switch: ["click", "swipe"],
