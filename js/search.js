@@ -527,7 +527,7 @@
     var r = x.r, ts = terms(OV.st.q), href = deepHref(r) || reportHref(r);
     var titles = cardTitles(r, ts);
     var yr = D.man && r.date.slice(0, 4) === D.man.latest_date.slice(0, 4);
-    return '<li role="presentation"><a class="pr" role="option" id="pk-o' + i + '" data-i="' + i + '" href="' + esc(href) + '" style="--c:' + esc(D.colors[r.track] || "#888") + '"' +
+    return '<li role="presentation"><a class="pr" data-paper-track="' + esc(r.track) + '" role="option" id="pk-o' + i + '" data-i="' + i + '" href="' + esc(href) + '" style="--c:' + esc(D.colors[r.track] || "#888") + '"' +
       (i === OV.sel ? ' aria-selected="true"' : ' aria-selected="false"') + '>' +
       '<span class="d" aria-hidden="true"></span><span class="t">' + titles.heading + "</span>" +
       '<span class="r"><span>' + esc(yr ? r.date.slice(5) : r.date) + "</span>" +
@@ -538,6 +538,16 @@
     return '<li><div class="pd-loading pd-loading--compact" role="status" aria-busy="true" aria-label="' +
       TR("正在加载索引…", "Loading index…") + '"><div></div><div></div></div></li>';
   }
+  // Report only completed searches, once per state despite index loads and pagination.
+  let lastSearch;
+  function reportSearch(st, count) {
+    if (!st.q) { lastSearch = null; return; }
+    if (D.pending || !window.pdTrack) return;
+    const key = JSON.stringify(st);
+    if (key === lastSearch) return;
+    lastSearch = key;
+    window.pdTrack("search_submit", { detail: count === 0 ? "0" : count <= 5 ? "1-5" : count <= 20 ? "6-20" : "21+" });
+  }
   function ovRun() {
     if (!OV.el) return;
     var st = OV.st, g = $("pk-g"), l = $("pk-l"), all = $("pk-all");
@@ -545,6 +555,7 @@
     if (!D.man) { g.textContent = ""; l.innerHTML = pendingRows(); return; }
     ensure(st, !st.q);
     var res = search(st);
+    reportSearch(st, res.length);
     OV.res = res;
     if (OV.sel >= Math.min(res.length, MAXROWS)) OV.sel = 0;
     g.innerHTML = (st.q ? TR("论文 · ", "Papers · ") + res.length : TR("最新论文", "Latest papers"));
@@ -925,6 +936,7 @@
     var key = JSON.stringify(state);
     if (key !== lastKey) { shown = PAGE; lastKey = key; }
     var res = search(state);
+    reportSearch(state, res.length);
     statusEl.innerHTML = describe(res.length);
     if (!res.length && !D.pending) {
       listEl.innerHTML = '<li class="sq-empty"><h3>' + TR("没有找到匹配的论文", "No matching papers") +

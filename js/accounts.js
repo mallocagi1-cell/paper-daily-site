@@ -153,7 +153,10 @@
     item[stamps[key]] = Math.floor(Date.now() / 1000);
     const change = { key, item, remove };
     apply(change);
-    if (key === "bookmarks") feedback(remove);
+    if (key === "bookmarks") {
+      window.pdTrack?.("bookmark_toggle", { detail: remove ? "remove" : "add", track: item.track });
+      feedback(remove);
+    }
     if (user) {
       pending.push(change);
       store(queueKey(), pending);
@@ -259,10 +262,39 @@
     if (!user) return prompt();
     if (!user.is_admin) return element("p", restricted, root);
 
+    const panel = element("section", "", root);
+    panel.className = "pd-audience";
+    const controls = element("div", "", panel);
+    controls.className = "pd-mod-bar";
+    element("h2", tr("Audience & DAU"), controls);
+    const range = selector(tr("Audience window"), {
+      "7d": tr("7 days"), "30d": tr("30 days"), "90d": tr("90 days")
+    }, controls);
+    range.value = "30d";
+    const audienceTraffic = selector(tr("Audience traffic"), {
+      organic: tr("Organic only"), all: tr("All traffic"), admin: tr("Admin accounts"), bot: tr("Bot traffic")
+    }, controls);
+    const audience = element("div", "", panel);
+    audience.setAttribute("aria-live", "polite");
+    let generation = 0;
+    async function loadAudience() {
+      const current = ++generation;
+      audience.textContent = tr("Loading…");
+      try {
+        const result = await request("/admin/monitor/audience?window=" + range.value + "&traffic=" + audienceTraffic.value);
+        if (audience.isConnected && generation === current) renderAudience(audience, result);
+      } catch (error) {
+        if (!audience.isConnected || generation !== current) return;
+        if (error.status === 401) return prompt();
+        if (error.status === 403) return root.replaceChildren(document.createTextNode(restricted));
+        audience.textContent = labels.offline;
+      }
+    }
+    range.onchange = audienceTraffic.onchange = loadAudience;
     const bar = element("div", "", root);
     bar.className = "pd-mod-bar";
-    function selector(label, options) {
-      const select = element("select", "", bar);
+    function selector(label, options, parent = bar) {
+      const select = element("select", "", parent);
       select.setAttribute("aria-label", label);
       for (const [value, name] of Object.entries(options)) element("option", name, select).value = value;
       return select;
@@ -297,9 +329,93 @@
         status.textContent = labels.offline;
       }
     }
+    content.className = "pd-overview";
+    loadAudience();
     filter.onchange = () => { if (data) renderOverview(content, data, filter.value); };
     period.onchange = loadOverview;
     loadOverview();
+  }
+
+  const date = (ts, options = { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }) =>
+    ts ? new Date(ts * 1000).toLocaleString(en ? "en-GB" : "zh-CN", { ...options, timeZone: "Asia/Shanghai" }) : "—";
+  function badge(parent, key) {
+    const tag = element("span", kinds[key], parent);
+    tag.className = "pd-kind " + key;
+  }
+
+  function trend(root, series, keys, hourly, title) {
+    const peak = Math.max(1, ...series.flatMap(point => keys.map(key => point[key])));
+    function svgNode(tag, attrs, parent) {
+      const node = document.createElementNS("http://www.w3.org/2000/svg", tag);
+      for (const [key, value] of Object.entries(attrs)) node.setAttribute(key, value);
+      parent.append(node);
+      return node;
+    }
+    const chart = svgNode("svg", { viewBox: "0 0 640 200", role: "img",
+      "aria-label": title }, root);
+    const x = i => 58 + 544 * i / (series.length - 1);
+    const y = n => 165 - 145 * n / peak;
+    for (const n of new Set([0, Math.round(peak / 2), peak])) {
+      svgNode("line", { x1: x(0), x2: 602, y1: y(n), y2: y(n) }, chart);
+      svgNode("text", { x: 50, y: y(n) + 5, "text-anchor": "end" }, chart).textContent = n;
+    }
+    for (let i = 0; i <= 4; i++) {
+      const index = Math.round(i * (series.length - 1) / 4);
+      svgNode("text", { x: x(index), y: 190, "text-anchor": "middle" }, chart).textContent =
+        date(series[index].ts, hourly ? { hour: "2-digit", minute: "2-digit" } : { month: "numeric", day: "numeric" });
+    }
+    for (const key of keys.slice().reverse()) {
+      svgNode("polyline", { class: key, points: series.map((p, i) => x(i) + "," + y(p[key])).join(" ") }, chart);
+    }
+  }
+
+  function monitorTable(parent, title, headers, records, main = false) {
+    element(main ? "h2" : "h3", title, parent);
+    if (!records.length) return element("small", tr("No records"), parent);
+    const wrap = element("div", "", parent);
+    wrap.className = "pd-table";
+    const grid = element("table", "", wrap);
+    const head = grid.createTHead().insertRow();
+    for (const label of headers) element("th", label, head);
+    const body = grid.createTBody();
+    for (const record of records) {
+      const row = body.insertRow();
+      record.forEach((value, i) => {
+        const cell = row.insertCell();
+        if (!main) cell.dataset.label = headers[i];
+        if (headers[i] === tr("Traffic")) badge(cell, value);
+        else cell.textContent = value ?? "—";
+      });
+    }
+  }
+
+  function renderAudience(root, data) {
+    root.replaceChildren();
+    const cards = element("div", "", root);
+    cards.className = "pd-metrics";
+    const percent = rate => rate == null ? "—" : (rate * 100).toFixed(1) + "%";
+    const y = data.yesterday;
+    for (const [label, value] of [
+      ["Yesterday’s DAU", y.dau], ["Yesterday’s PV", y.pv],
+      ["New / returning yesterday", y.new_visitors + " / " + y.returning_visitors],
+      ["Deep completion rate", percent(data.deep_completion_rate)],
+      ["7-day return rate", percent(data.return_rate_7d)]
+    ]) element("strong", value, element("div", tr(label), cards));
+    element("small", tr("A deep read counts as complete after 90% scroll and 30 seconds of visible reading time."), root);
+    const title = tr("Daily active visitors");
+    element("h3", title, root);
+    element("small", tr("Shanghai time · Today is partial"), root);
+    trend(root, data.series, ["dau"], false, title);
+    const sessions = tr("Sessions");
+    const names = { x: "X", substack: "Substack", direct: tr("Direct"), search: tr("Search"), other: tr("Other") };
+    const sources = element("div", "", root);
+    sources.className = "pd-sources";
+    monitorTable(sources, tr("Traffic sources"), [tr("Source"), sessions],
+      data.sources.map(r => [names[r.source], r.sessions]));
+    monitorTable(root, tr("UTM campaigns"), [tr("Source"), tr("Medium"), tr("Campaign"), sessions],
+      data.utm.map(r => [r.utm_source || "—", r.utm_medium || "—", r.utm_campaign || "—", r.sessions]));
+    monitorTable(root, tr("Top 10 landing pages"), [tr("Landing page"), sessions],
+      data.landing_pages.map(r => [r.path, r.sessions]));
   }
 
   function renderOverview(root, data, filter) {
@@ -307,18 +423,12 @@
     const all = filter === "all";
     const selected = key => all || filter === key;
     const rows = list => list.filter(row => selected(row.traffic_class));
-    const date = (ts, options = { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }) =>
-      ts ? new Date(ts * 1000).toLocaleString(en ? "en-GB" : "zh-CN", { ...options, timeZone: "Asia/Shanghai" }) : "—";
     const totals = data.traffic.totals;
     const requests = tr("Requests"), reads = tr("Reads");
     const bookmarks = tr("Bookmarks"), comments = tr("Comments");
     const latency = tr("Avg / max"), type = tr("Traffic");
     const source = tr("Referrer"), landing = tr("Landing page");
     const name = tr("Reader"), when = tr("Time");
-    function badge(parent, key) {
-      const tag = element("span", kinds[key], parent);
-      tag.className = "pd-kind " + key;
-    }
     const keys = Object.keys(kinds).filter(selected);
     for (const key of keys) {
       const stats = totals[key], people = data.users[key], activity = data.activity[key];
@@ -356,52 +466,13 @@
     for (const key of keys) badge(legend, key);
     element("small", tr("Shanghai time · ") +
       (data.window === "24h" ? tr("Hourly") : tr("Daily")), legend);
-    const peak = Math.max(1, ...series.flatMap(point => keys.map(key => point[key])));
-    function svgNode(tag, attrs, parent) {
-      const node = document.createElementNS("http://www.w3.org/2000/svg", tag);
-      for (const [key, value] of Object.entries(attrs)) node.setAttribute(key, value);
-      parent.append(node);
-      return node;
-    }
-    const chart = svgNode("svg", { viewBox: "0 0 640 200", role: "img",
-      "aria-label": tr("Requests by traffic class") }, root);
-    const x = i => 58 + 544 * i / (series.length - 1);
-    const y = n => 165 - 145 * n / peak;
-    for (const n of new Set([0, Math.round(peak / 2), peak])) {
-      svgNode("line", { x1: x(0), x2: 602, y1: y(n), y2: y(n) }, chart);
-      svgNode("text", { x: 50, y: y(n) + 5, "text-anchor": "end" }, chart).textContent = n;
-    }
-    for (let i = 0; i <= 4; i++) {
-      const index = Math.round(i * (series.length - 1) / 4);
-      svgNode("text", { x: x(index), y: 190, "text-anchor": "middle" }, chart).textContent =
-        date(series[index].ts, data.window === "24h" ? { hour: "2-digit", minute: "2-digit" } : { month: "numeric", day: "numeric" });
-    }
-    for (const key of keys.reverse()) {
-      svgNode("polyline", { class: key, points: series.map((p, i) => x(i) + "," + y(p[key])).join(" ") }, chart);
-    }
-
-    function table(title, headers, records) {
-      element("h2", title, root);
-      if (!records.length) return element("small", tr("No records"), root);
-      const wrap = element("div", "", root);
-      wrap.className = "pd-table";
-      const grid = element("table", "", wrap);
-      const head = grid.createTHead().insertRow();
-      for (const label of headers) element("th", label, head);
-      const body = grid.createTBody();
-      for (const record of records) {
-        const row = body.insertRow();
-        record.forEach((value, i) => {
-          const cell = row.insertCell();
-          if (headers[i] === type) badge(cell, value);
-          else cell.textContent = value ?? "—";
-        });
-      }
-    }
+    trend(root, series, keys, data.window === "24h", tr("Requests by traffic class"));
+    const table = (title, headers, records, parent = root) =>
+      monitorTable(parent, title, headers, records, parent === root);
     const routeNames = {
       me: "Account status /me", reads: "Reading history", bookmarks: "Bookmarks",
       comments: "Comments", reactions: "Reactions", auth: "Sign in", profile: "Profile and account",
-      admin: "Administration", health: "Health check", other: "Other"
+      events: "Behavior events", admin: "Administration", health: "Health check", other: "Other"
     };
     const eventNames = {
       otp_send: "Code sent", login_success: "Signed in", signup: "Sign-up", login_fail: "Sign-in failed",
@@ -412,6 +483,54 @@
     const label = (names, code) => Object.hasOwn(names, code) ? tr(names[code]) : code;
     table(tr("Route health"), [tr("Route"), type, requests, tr("4xx blocked/unauth"), tr("5xx server"), latency + " (ms)"],
       rows(data.routes).map(r => [label(routeNames, r.route_group), r.traffic_class, r.requests, r["4xx"], r["5xx"], r.avg_ms + " / " + r.max_ms]));
+    if (data.behavior) {
+      const section = element("section", "", root);
+      section.className = "pd-behavior";
+      element("h2", tr("Frontend behavior"), section);
+      const behavior = data.behavior;
+      const sum = field => keys.reduce((n, key) => n + behavior.totals[key][field], 0);
+      const cards = element("div", "", section);
+      cards.className = "pd-metrics";
+      function metric(title, value, note) {
+        const box = element("div", tr(title), cards);
+        element("strong", value, box);
+        if (note) element("small", tr(note), box);
+      }
+      const half = sum("deep_scroll_50"), end = sum("deep_scroll_90");
+      metric("Page views", sum("page_views"));
+      metric("Interactions", sum("interactions"), "Excludes page views");
+      metric("Card clicks", sum("card_clicks"));
+      metric("Deep opens", sum("deep_opens"));
+      metric("Deep read depth", half + " / " + end, "50% / 90% scroll");
+      metric("Completion rate", half ? (end * 100 / half).toFixed(1) + "%" : "—", "90% divided by 50%");
+      const names = { page_view: "Page views", card_click: "Card clicks", deep_open: "Deep opens",
+        deep_complete: "Deep completions", deep_scroll: "Deep read depth", track_switch: "Track switches", date_pick: "Date picks",
+        search_submit: "Searches", bookmark_toggle: "Bookmarks", share_click: "Shares", reaction_click: "Reactions" };
+      const summary = element("div", "", section);
+      summary.className = "pd-behavior-summary";
+      for (const [event, field] of [["track_switch", "track_switches"], ["date_pick", "date_picks"],
+        ["search_submit", "searches"], ["bookmark_toggle", "bookmarks"], ["share_click", "shares"],
+        ["reaction_click", "reactions"]]) {
+        element("span", label(names, event) + " " + sum(field), summary);
+      }
+      const pages = { daily: "Daily report", weekly: "Weekly report", deep_index: "Deep dive index",
+        deep_article: "Deep article", timemachine: "Time machine", search: "Search", library: "Library", other: "Other" };
+      const details = { click: "Click", swipe: "Swipe", add: "Add", remove: "Remove", toggle: "Toggle",
+        poster: "Poster", quote: "Quote", link: "Link", daily: "Daily report", deep: "Deep dive index",
+        weekly: "Weekly report", other: "Other", "50": "50%", "90": "90%" };
+      const tracks = { generative: "Generative", personalization: "Personalization", retrieval: "AI Search",
+        infra: "Infrastructure", embodied: "Embodied AI", all: "All tracks" };
+      const language = code => tr(code === "zh" ? "Chinese" : "English");
+      table(tr("Page views by page type"), [tr("Page type"), tr("Language"), type, tr("Count")],
+        rows(behavior.pages).map(r => [label(pages, r.page_type), language(r.lang), r.traffic_class, r.count]), section);
+      table(tr("Event breakdown"), [tr("Event"), tr("Detail"), type, tr("Count")],
+        rows(behavior.events).map(r => [label(names, r.event_name), label(details, r.detail) || "—", r.traffic_class, r.count]), section);
+      table(tr("Top engaged papers"), [tr("Paper / slug"), tr("Track"), tr("Language"), type,
+        tr("Card clicks"), tr("Deep opens"), tr("50% scroll"), tr("90% scroll")],
+        rows(behavior.top_papers).map(r => [r.slug, label(tracks, r.track) || "—", language(r.lang),
+          r.traffic_class, r.card_clicks, r.deep_opens, r.deep_scroll_50, r.deep_scroll_90]), section);
+      element("small", tr("Paper rankings include whole Shanghai days overlapping the window."), section);
+    }
     if (filter !== "bot") table(tr("Reader directory"),
       [name, type, tr("Providers"), tr("Joined"), reads, bookmarks, comments, tr("Last active")],
       data.directory.filter(r => selected(r.is_admin ? "admin" : "organic")).map(r => [

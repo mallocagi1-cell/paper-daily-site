@@ -152,13 +152,13 @@
     )).some(el => !el.hidden && el.getClientRects().length && getComputedStyle(el).visibility === "visible");
   }
   function reserved(target) {
-    if (target.closest(".daily-tabs,.mobile-nav,.dr-filter,pre,code,table,.diagram,.mermaid,input,textarea,select,[contenteditable]")) return true;
+    if (target.closest(".daily-tabs,.mobile-nav,.dr-filter,button,pre,code,table,.diagram,.mermaid,input,textarea,select,[contenteditable]")) return true;
     for (let el = target; el; el = el.parentElement) {
       if (el.scrollWidth > el.clientWidth + 4 && /^(auto|scroll)$/.test(getComputedStyle(el).overflowX)) return true;
     }
     return false;
   }
-  let gesture, suppressUntil = 0;
+  let gesture, swipeTarget, suppressUntil = 0;
   function reset() {
     document.removeEventListener("touchmove", move, true);
     if (gesture && gesture.body.style.transform) {
@@ -196,13 +196,16 @@
   document.addEventListener("touchend", event => {
     const s = gesture;
     reset();
-    if (!s || !s.locked || blocked()) return;
+    if (!s || !s.locked || blocked() || event.touches.length || event.changedTouches.length !== 1 || !getSelection().isCollapsed) return;
     suppressUntil = performance.now() + 450;
     const t = event.changedTouches[0];
     const dx = t.clientX - s.x;
     const flick = Math.abs(dx) >= 40 && Math.abs(dx) / Math.max(1, event.timeStamp - s.start) >= .35;
     if ((Math.abs(dx) > innerWidth * .3 || flick) && Math.abs(dx) > Math.abs(t.clientY - s.y) * 1.4 &&
-        s.target && s.target === (dx < 0 ? active.nextElementSibling : active.previousElementSibling)) s.target.click();
+        s.target && s.target === (dx < 0 ? active.nextElementSibling : active.previousElementSibling)) {
+      swipeTarget = s.target;
+      try { swipeTarget.click(); } finally { swipeTarget = null; }
+    }
   });
   document.addEventListener("click", event => {
     if (event.detail && event.sourceCapabilities?.firesTouchEvents !== false && performance.now() < suppressUntil) {
@@ -220,6 +223,9 @@
   tabs.addEventListener("click", e => {
     const link = e.target.closest("a");
     if (!link || e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || link.href === location.href) return;
+    if (link.matches(".track-tab:not(.active)")) {
+      window.pdTrack?.("track_switch", { detail: link === swipeTarget ? "swipe" : "click", track: link.dataset.track || "all" });
+    }
     ++revision;
     original.hidden = true;
     output.hidden = false;

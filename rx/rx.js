@@ -26,8 +26,10 @@
       thanks.hidden = !detail.picks.length;
     }
   });
-  for (const button of buttons) button.onclick = () =>
+  for (const button of buttons) button.onclick = () => {
+    window.pdTrack?.("reaction_click", { detail: "toggle" });
     root.dispatchEvent(new CustomEvent("pd-react", { detail: button.dataset.k }));
+  }
   root.dispatchEvent(new Event("pd-rx-ready"));
 
   async function read() {

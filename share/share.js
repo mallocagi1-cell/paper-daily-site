@@ -114,6 +114,7 @@ doc.addEventListener('click',function(ev){var t=ev.target.closest&&ev.target.clo
  if(!t){if(cur){if(ev.target.classList&&ev.target.classList.contains('pd-ps'))close();
   else if(!ev.target.closest('.pd-pop,.pd-bs,.pd-ps'))close()}return}
  var a=t.getAttribute('data-pd-share')||t.getAttribute('data-pd-act');
+ if(['poster','copy','system','wechat','x'].includes(a))window.pdTrack?.('share_click',{detail:a==='poster'?'poster':'link'});
  if(a==='x'){ga('x');setTimeout(close,0);return}
  if(a==='download'){if(IOS&&iosSave()){ev.preventDefault();return}ga('download');return}
  ev.preventDefault();

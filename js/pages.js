@@ -435,6 +435,11 @@
   let swipe = null;
   // Set only during the delegated tab click that commits a swipe.
   let swipeScrollY = 0;
+  let swipeTab;
+  function clickFromSwipe(tab) {
+    swipeTab = tab;
+    try { tab.click(); } finally { swipeTab = null; }
+  }
   function reportViewportBottom() {
     const nav = document.querySelector(".mobile-nav");
     return nav && nav.offsetHeight ? nav.getBoundingClientRect().top : window.innerHeight;
@@ -653,7 +658,7 @@
     if (navigate) {
       suppressClickUntil = performance.now() + 450;
       swipeScrollY = window.scrollY;
-      try { s.target.click(); } finally { swipeScrollY = 0; }
+      try { clickFromSwipe(s.target); } finally { swipeScrollY = 0; }
     }
   }
 
@@ -693,6 +698,8 @@
   window.addEventListener("resize", function () {
     if (lastWidth === window.innerWidth) return;
     lastWidth = window.innerWidth;
+    // A queued resize may arrive after a new gesture started at the new width.
+    if (swipe?.width === lastWidth) return;
     clearSwipe();
     const active = document.querySelector(".daily-tabs:not(.weekly-tabs) .active");
     if (mobileDaily.matches && active && !swipe) placeTabs(active);
@@ -838,6 +845,9 @@
     if (ev.defaultPrevented || ev.button !== 0 || ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey) return;
     const a = ev.target && ev.target.closest ? ev.target.closest("a[href]") : null;
     if (!a || (a.target && a.target !== "_self") || a.hasAttribute("download") || a.id === "nav-archive") return;
+    if (a.matches(".track-tab:not(.active)")) {
+      window.pdTrack?.("track_switch", { detail: a === swipeTab ? "swipe" : "click", track: a.dataset.track });
+    }
     const raw = a.getAttribute("href") || "";
     if (raw.charAt(0) === "#" && raw.indexOf("#/") !== 0) {
       ev.preventDefault();
@@ -935,7 +945,7 @@
     lastHref = location.href;
     syncLangToggle(path, route);
     try { setDocMeta(route); } catch (e) { /* never block rendering */ }
-    try { window.dispatchEvent(new Event("pd:navigate")); } catch (e) { /* old browsers */ }
+    try { window.dispatchEvent(new CustomEvent("pd:navigate", { detail: { track: route.track } })); } catch (e) { /* old browsers */ }
   }
 
   // Scroll to (and briefly highlight) a paper card on a day view: /<date>/<track>/#paper-<id>
@@ -984,6 +994,7 @@
     const w = (DATA.weeks || [])[i];
     if (!w) return;
     const wt = weekTracks(w), st = state.track ? aliasTrack(state.track, w.week_end, wt) : null;
+    window.pdTrack?.("date_pick", { detail: "weekly" });
     navigate(weekPath(w, st && wt.indexOf(st) !== -1 ? st : wt[0]));
   }
   function resolveWeek(route) {
@@ -1237,7 +1248,7 @@
       function finish() {
         const target = drag.target;
         reset();
-        if (commit && target.isConnected && mobileDaily.matches && !overlayOpen()) target.click();
+        if (commit && target.isConnected && mobileDaily.matches && !overlayOpen()) clickFromSwipe(target);
       }
       if (drag.reduced) return finish();
       // Flush the final finger position before transitioning both panels together.
@@ -1271,7 +1282,7 @@
     const r = resolveWeek(route);
     const latest = r.idx === 0 && r.track === weekTracks(r.week)[0] && !route.weekLabel && !route.week;
     canonicalize(latest ? "weekly/" : weekPath(r.week, r.track), null);
-    afterRoute(relPath(), Object.assign({}, route, { week: r.week.week_start }));
+    afterRoute(relPath(), Object.assign({}, route, { week: r.week.week_start, track: r.track }));
     state.view = "weekly";
     state.week = r.week.week_start;
     state.track = r.track;
@@ -1324,6 +1335,7 @@
     if (!d) return;
     // Keep the current track if the target day has it, else its first track (native resets to first).
     const tracks = orderTracks(d.tracks);
+    window.pdTrack?.("date_pick", { detail: "daily" });
     go(d.date, tracks.indexOf(state.track) !== -1 ? state.track : tracks[0]);
   }
   function jumpTo(value) {
