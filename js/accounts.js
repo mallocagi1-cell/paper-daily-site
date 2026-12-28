@@ -25,12 +25,13 @@
   const reactionLabels = library ? JSON.parse($(".pd-tabs").dataset.labels) : {};
   let user = null, lane = "all", signingOut = false;
   let index = new Map();
-  let waitingForIndex = library && !en;
+  let loadingLibrary = !!library;
+  let requestedLane = false;
   const indexReady = library && loadIndex();
   let state = anonymous();
   let pending = [];
   let flushing = false;
-  let importing = false;
+  let importing = false, syncFailed = false;
   let accountReady;
 
   function load(key) {
@@ -403,11 +404,11 @@
     else refreshUnread();
     if ($("#pd-editor")) initEditor();
     document.dispatchEvent(new CustomEvent("pd-account", { detail: account }));
-    importing = true;
     pending = load(queueKey());
     const history = anonymous().read_history;
     const marker = "pd_synced_v1_" + user.id;
     let synced = false;
+    importing = true;
     try { synced = sessionStorage.getItem(marker) === "1"; } catch {}
     try {
       let remote;
@@ -420,14 +421,18 @@
         } while (history.length);
         try { sessionStorage.setItem(marker, "1"); } catch {}
       }
-      state = { comments: [], reactions: [], ...remote };
-      pending.forEach(apply);
-      importing = false;
-      flush();
+      const next = { comments: [], reactions: [], ...remote };
+      if (!Object.keys(stamps).every(key => Array.isArray(next[key]))) throw new Error("Invalid library");
+      state = next;
+      syncFailed = false;
     } catch {
-      pending.forEach(apply);
+      syncFailed = true;
       notice(labels.pending);
+    } finally {
+      importing = false;
     }
+    pending.forEach(apply);
+    if (!syncFailed) flush();
     render();
   }
 
@@ -453,37 +458,26 @@
     }
   }
 
-  function loadIndex() {
+  async function loadIndex() {
     const key = "pd_paper_meta_v2";
     try {
       const cached = JSON.parse(sessionStorage.getItem(key));
       if (cached?.expires > Date.now()) {
         applyIndex(cached.data);
-        waitingForIndex = false;
         return;
       }
     } catch {}
 
-    const items = $("#pd-items");
-    function ready() {
-      waitingForIndex = false;
-      items.removeAttribute("aria-busy");
-      render();
-    }
-    if (waitingForIndex) items.setAttribute("aria-busy", "true");
-    const timer = waitingForIndex && setTimeout(ready, 1700);
-    return fetch("/data/paper-meta-index.json", { signal: AbortSignal.timeout(12000) }).then(response => {
-      if (!response.ok) throw new Error(response.status);
-      return response.json();
-    }).then(data => {
+    if (en) return;
+    try {
+      const response = await fetch("/data/paper-meta-index.json", { signal: AbortSignal.timeout(12000) });
+      if (response.status !== 200) return;
+      const data = await response.json();
       applyIndex(data);
       try {
         sessionStorage.setItem(key, JSON.stringify({ expires: Date.now() + 15 * 60 * 1000, data }));
       } catch {} // The in-memory index still works when storage is full.
-    }).catch(() => {}).finally(() => {
-      clearTimeout(timer);
-      ready();
-    });
+    } catch {} // Keep stored titles if the index is unavailable or times out.
   }
 
   function arxivId(input) {
@@ -704,7 +698,7 @@
       tab.setAttribute("aria-pressed", tab.dataset.lane === lane);
       tab.querySelector("span").textContent = counts[tab.dataset.lane] ?? state[tab.dataset.lane].length;
     }
-    if (waitingForIndex) return;
+    if (loadingLibrary) return;
     const kinds = lane === "all" ? interactions : lane === "activity" ? activity :
       [lane === "external" ? "bookmarks" : lane];
     const source = lane === "external" ? external : lane === "bookmarks" ? curated : null;
@@ -718,6 +712,7 @@
     renderFilters(rows);
     const items = $("#pd-items");
     items.replaceChildren();
+    items.removeAttribute("aria-busy");
     const query = $("#pd-filter").value.trim().toLowerCase();
     rows.sort((a, b) => sort === "score" ? (b.score ?? -1) - (a.score ?? -1) :
       b.time - a.time);
@@ -1088,7 +1083,7 @@
       accountReady.then(() => record(card, "bookmarks"));
     }
     const tab = target.closest("[data-lane]");
-    if (tab) { lane = tab.dataset.lane; track = ""; sort = "recent"; render(); }
+    if (tab) { requestedLane = true; lane = tab.dataset.lane; track = ""; sort = "recent"; render(); }
   });
 
   function readLink(event) {
@@ -1106,6 +1101,7 @@
 
   if (library) {
     const tab = location.hash.slice(1) || new URLSearchParams(location.search).get("tab");
+    requestedLane = !!tab;
     if (tab === "history") lane = "read_history";
     else if (tab === "external" || tab === "added") lane = "external";
     else if (["activity", "comments", "reactions"].includes(tab)) lane = "activity";
@@ -1144,14 +1140,14 @@
   }
   document.addEventListener("pd:report", render);
   document.addEventListener("pd:weekly-preview", event => renderSaveButtons(event.detail));
-  window.addEventListener("online", () => importing ? location.reload() : flush());
+  window.addEventListener("online", () => importing || syncFailed ? location.reload() : flush());
   window.addEventListener("storage", event => {
     if (!user && event.key === storageKey("read_history")) { state = anonymous(); render(); }
   });
   if (deep && $("#article")) {
     record(deep, "read_history");
     const dock = $(".pd-mobile-dock"), header = $(".pd-header"), end = $("#pd-rx");
-    const compact = matchMedia("(max-width: 1388px)");
+    const compact = matchMedia("(min-width: 721px) and (max-width: 1388px)");
     let lastY = scrollY, upward = 0;
     function updateDock() {
       const delta = lastY - scrollY;
@@ -1179,7 +1175,23 @@
     if (result.user) return connect(result.user, result.unread_notifications);
     showAccount(null);
   }).catch(() => {
-    // A failed background session check leaves anonymous browsing available.
+    // A failed /me leaves local history available. Recover from unexpected
+    // connect errors too, before the initial render reads the account state.
+    if (user) {
+      state = anonymous();
+      syncFailed = true;
+      notice(labels.pending);
+    }
+  });
+  if (library) accountReady.finally(async () => {
+    // connect() includes the initial sync. Anonymous visitors with no rows
+    // can see the empty state without waiting for an unrelated index.
+    if (user || state.read_history.length) await indexReady;
+    const onlyHistory = !state.bookmarks.length && !state.reactions.length && !state.comments.length;
+    if (!requestedLane && (!user || syncFailed) && onlyHistory && state.read_history.length)
+      lane = "read_history";
+    loadingLibrary = false;
+    render();
   });
   scheduleWelcome();
 })();

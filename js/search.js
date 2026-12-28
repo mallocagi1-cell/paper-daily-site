@@ -26,6 +26,30 @@
     var nav = document.querySelector(".navwrap .nav");
     var footer = document.querySelector(".site-foot .sf-tools");
     if (!nav || !footer) return;
+    var root = document.documentElement;
+    var toggle = nav.querySelector(".rail-toggle");
+    if (!toggle) return;
+    function setCollapsed(collapsed) {
+      if (collapsed) root.dataset.rail = "collapsed";
+      else delete root.dataset.rail;
+      toggle.title = collapsed ? toggle.dataset.expand : toggle.dataset.collapse;
+      toggle.setAttribute("aria-label", toggle.title);
+      toggle.setAttribute("aria-expanded", String(!collapsed));
+    }
+    setCollapsed(root.dataset.rail === "collapsed");
+    toggle.disabled = false;
+    toggle.addEventListener("click", function () {
+      var collapsed = root.dataset.rail !== "collapsed";
+      setCollapsed(collapsed);
+      try { localStorage.setItem("pd-rail", collapsed ? "collapsed" : "expanded"); } catch (e) {}
+    });
+    window.addEventListener("storage", function (event) {
+      if (event.key === "pd-rail" || event.key === null) setCollapsed(event.newValue === "collapsed");
+    });
+    nav.querySelectorAll(".hl a, .rail-library, [data-login]").forEach(function (link) {
+      link.title = link.textContent.trim();
+    });
+
     var tools = document.createElement("div");
     tools.className = "rail-tools";
     var language = footer.querySelector(".lang-sw"), theme = $("theme-toggle");

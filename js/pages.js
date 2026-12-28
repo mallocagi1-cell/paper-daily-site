@@ -459,7 +459,71 @@
   const touchOptions = { passive: true, capture: true };
   const translate = x => "translate3d(" + x + "px,0,0)";
 
-  function clearSwipe() {
+  // Measure in scroll-content coordinates so moving the row never feeds back
+  // into the next frame. The resting underline inherits its tab's size and theme.
+  let tabFrame;
+  function tabPosition(el) {
+    const row = el.closest(".daily-tabs");
+    const rect = el.getBoundingClientRect();
+    const left = rect.left - row.getBoundingClientRect().left + row.scrollLeft;
+    const center = left + (rect.width - row.clientWidth) / 2;
+    return {
+      left, width: rect.width,
+      color: getComputedStyle(el).getPropertyValue("--tc"),
+      scroll: Math.max(0, Math.min(row.scrollWidth - row.clientWidth, center))
+    };
+  }
+
+  function paintedTab(line) {
+    const current = tabPosition(line);
+    current.offset = current.left - tabPosition(line.parentElement).left;
+    current.scroll = line.closest(".daily-tabs").scrollLeft;
+    current.color = getComputedStyle(line).backgroundColor;
+    return current;
+  }
+
+  function drawTabs(active, from, to, progress) {
+    const line = active.querySelector(".tab-indicator");
+    const mix = (a, b) => a + (b - a) * progress;
+    line.style.left = ((from.offset || 0) + (to.left - from.left) * progress) + "px";
+    line.style.width = mix(from.width, to.width) + "px";
+    line.style.backgroundColor = "color-mix(in srgb," + from.color + "," + to.color + " " + progress * 100 + "%)";
+    active.parentElement.scrollLeft = mix(from.scroll, to.scroll);
+  }
+
+  function followTabs(s, offset) {
+    if (!s.tabTarget) return;
+    drawTabs(s.active, s.tabStart, s.tabTarget, Math.abs(offset) / s.width);
+  }
+
+  function placeTabs(active, previous) {
+    cancelAnimationFrame(tabFrame);
+    const row = active.parentElement;
+    const line = active.querySelector(".tab-indicator");
+    line.removeAttribute("style");
+    const destination = tabPosition(active);
+    if (!previous || reducedMotion.matches || !mobileDaily.matches) {
+      row.scrollLeft = destination.scroll;
+      return;
+    }
+    // The active dot and bold label change tab widths on shell replacement.
+    // Start at the old painted position, including any unfinished click animation.
+    const start = performance.now();
+    function slide(now) {
+      if (!active.isConnected) return;
+      const remaining = Math.max(0, 1 - Math.max(0, now - start) / 260);
+      if (remaining && mobileDaily.matches && !reducedMotion.matches) {
+        drawTabs(active, destination, previous, remaining ** 3);
+        tabFrame = requestAnimationFrame(slide);
+      } else {
+        line.removeAttribute("style");
+        row.scrollLeft = destination.scroll;
+      }
+    }
+    slide(start);
+  }
+
+  function clearSwipe(keepTabs) {
     document.removeEventListener("touchmove", moveSwipe, true);
     if (!swipe) return;
     const s = swipe;
@@ -467,6 +531,11 @@
     if (s.animations) s.animations.forEach(animation => animation.cancel());
     if (s.preview) s.preview.remove();
     if (s.locked && !s.reduce) {
+      cancelAnimationFrame(tabFrame);
+      if (!keepTabs && s.active.isConnected) {
+        const line = s.active.querySelector(".tab-indicator");
+        placeTabs(s.active, parseFloat(line.style.left) ? paintedTab(line) : null);
+      }
       // Synchronize pending CSSOM writes before removing the inline style in Chromium.
       s.body.getAttribute("style");
       for (const [attr, value] of Object.entries(s.original)) {
@@ -480,6 +549,7 @@
     if (s.preview) s.preview.remove();
     s.preview = null;
     s.target = target;
+    if (!s.reduce) s.tabTarget = target ? tabPosition(target) : s.tabStart;
     if (!target || s.reduce) return;
     const preview = document.createElement("div");
     preview.className = "track-preview";
@@ -522,6 +592,8 @@
       if (Math.abs(dy) >= Math.abs(dx)) return clearSwipe();
       s.locked = true;
       if (!s.reduce) {
+        cancelAnimationFrame(tabFrame);
+        s.tabStart = paintedTab(s.active.querySelector(".tab-indicator"));
         s.reportTop = s.body.getBoundingClientRect().top;
         s.top = Math.max(s.reportTop, document.querySelector(".navwrap").getBoundingClientRect().bottom,
           s.active.parentElement.getBoundingClientRect().bottom);
@@ -546,6 +618,7 @@
   }
 
   function positionPanels(s, offset) {
+    followTabs(s, offset);
     s.offset = offset;
     s.body.style.transform = translate(offset);
     if (s.preview) s.preview.style.transform = translate(offset - s.direction * s.width);
@@ -575,7 +648,8 @@
   function finishSwipe(s, commit) {
     if (swipe !== s) return;
     const navigate = commit && s.target.isConnected && !overlayOpen();
-    clearSwipe();
+    if (!s.reduce) followTabs(s, navigate ? s.direction * s.width : 0);
+    clearSwipe(navigate);
     if (navigate) {
       suppressClickUntil = performance.now() + 450;
       swipeScrollY = window.scrollY;
@@ -597,6 +671,7 @@
     if (settling) {
       // Freeze the composited frame, then continue from that exact displacement.
       const offset = new DOMMatrixReadOnly(getComputedStyle(body).transform).m41;
+      cancelAnimationFrame(tabFrame);
       swipe.animations.forEach(function (animation) {
         animation.onfinish = null;
         animation.cancel();
@@ -614,7 +689,14 @@
     document.addEventListener("touchmove", moveSwipe, { passive: false, capture: true });
   }, touchOptions);
   document.addEventListener("touchcancel", () => clearSwipe(), touchOptions);
-  mobileDaily.addEventListener("change", function () { if (!mobileDaily.matches) clearSwipe(); });
+  let lastWidth = window.innerWidth;
+  window.addEventListener("resize", function () {
+    if (lastWidth === window.innerWidth) return;
+    lastWidth = window.innerWidth;
+    clearSwipe();
+    const active = document.querySelector(".daily-tabs:not(.weekly-tabs) .active");
+    if (mobileDaily.matches && active && !swipe) placeTabs(active);
+  });
   document.addEventListener("touchend", function (ev) {
     const s = swipe;
     if (!s || s.animations) return;
@@ -635,6 +717,13 @@
     }
     s.animations = [settle(s.body, end)];
     if (s.preview) s.animations.push(settle(s.preview, end - s.direction * s.width));
+    // Use the panel's eased progress, including when a second touch grabs it.
+    function followSettle() {
+      const progress = s.animations[0].effect.getComputedTiming().progress;
+      followTabs(s, s.offset + (end - s.offset) * progress);
+      tabFrame = requestAnimationFrame(followSettle);
+    }
+    tabFrame = requestAnimationFrame(followSettle);
     s.animations[0].onfinish = () => finishSwipe(s, commit);
   }, touchOptions);
   // A compatibility click can hit a different card after render. A new touch starts a fresh tap.
@@ -646,8 +735,8 @@
   }, true);
 
   function renderShell(r) {
-    const oldRow = mobileDaily.matches && !reducedMotion.matches && document.querySelector(".daily-tabs");
-    const previousLeft = oldRow ? oldRow.scrollLeft : null;
+    const oldLine = mobileDaily.matches && !reducedMotion.matches && document.querySelector(".daily-tabs .tab-indicator");
+    const previous = oldLine && paintedTab(oldLine);
     const main = document.getElementById("main");
     const day = DATA.days[r.idx];
     const meta = day.meta || {};
@@ -671,14 +760,10 @@
     placeDailyPicker();
     const tabsRow = main.querySelector(".daily-tabs");
     const active = tabsRow.querySelector(".active");
-    if (active && tabsRow.scrollWidth > tabsRow.clientWidth) {
-      const left = active.getBoundingClientRect().left - tabsRow.getBoundingClientRect().left +
-        (active.offsetWidth - tabsRow.clientWidth) / 2;
-      if (previousLeft === null) tabsRow.scrollLeft = left;
-      else {
-        tabsRow.scrollLeft = previousLeft;
-        tabsRow.scrollTo({ left: left, behavior: "smooth" });
-      }
+    if (active) {
+      active.insertAdjacentHTML("beforeend", '<span class="tab-indicator" aria-hidden="true"></span>');
+      if (mobileDaily.matches) placeTabs(active, previous);
+      else if (tabsRow.scrollWidth > tabsRow.clientWidth) tabsRow.scrollLeft = tabPosition(active).scroll;
     }
     setBodyTrack(r.track);
   }
