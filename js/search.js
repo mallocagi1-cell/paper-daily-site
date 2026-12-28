@@ -157,8 +157,13 @@
     }
     function cancel() {
       if (!pressed) return;
+      const link = pressed;
       clearPress();
       restore();
+      // A cancelled gesture must immediately clear the dimmed press feedback.
+      for (const animation of link.getAnimations()) {
+        if (animation.transitionProperty === "opacity") animation.finish();
+      }
     }
     function plainActivation(event, link) {
       return link && !event.defaultPrevented && !event.metaKey && !event.ctrlKey &&
