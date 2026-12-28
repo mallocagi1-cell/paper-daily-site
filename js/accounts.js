@@ -246,93 +246,117 @@
     container.replaceChildren(skeleton);
   }
 
+  function block(parent, className, tag = "div") {
+    const node = element(tag, "", parent);
+    node.className = className;
+    return node;
+  }
+
+  function segments(parent, options, initial, change, label) {
+    const group = block(parent, "pd-segments");
+    // Keep native selection semantics for keyboard and assistive technology.
+    const select = label ? element("select", "", group) : null;
+    if (select) select.setAttribute("aria-label", tr(label));
+    const buttons = {};
+    function sync(value) {
+      for (const [id, button] of Object.entries(buttons))
+        button.setAttribute("aria-pressed", String(id === value));
+    }
+    for (const [id, name] of Object.entries(options)) {
+      const button = buttons[id] = element("button", tr(name), group);
+      button.type = "button";
+      if (select) {
+        element("option", tr(name), select).value = id;
+        button.tabIndex = -1;
+        button.setAttribute("aria-hidden", "true");
+      }
+      button.onclick = () => {
+        if (select) select.value = id;
+        sync(id);
+        change(id);
+      };
+    }
+    if (select) {
+      select.value = initial;
+      select.onchange = () => { sync(select.value); change(select.value); };
+    }
+    sync(initial);
+    return select;
+  }
+
   function monitorPanel() {
     const root = $("#pd-monitor-body");
     if (!root) return;
     root.replaceChildren();
-    const restricted = tr("Administrators only");
-    function prompt() {
+    function prompt(restricted = false) {
       root.replaceChildren();
-      element("p", tr("Sign in with an administrator account."), root);
-      const button = element("button", tr("Sign in"), root);
+      const notice = block(root, "pd-notice");
+      element("p", tr(restricted ? "Administrators only" : "Sign in with an administrator account."), notice);
+      if (restricted) return;
+      const button = element("button", tr("Sign in"), notice);
       button.type = "button";
       button.dataset.login = "";
       button.setAttribute("aria-haspopup", "dialog");
     }
-    if (!user) return prompt();
-    if (!user.is_admin) return element("p", restricted, root);
+    if (!user || !user.is_admin) return prompt(Boolean(user));
 
-    const panel = element("section", "", root);
-    panel.className = "pd-audience";
-    const controls = element("div", "", panel);
-    controls.className = "pd-mod-bar";
+    const panel = block(root, "pd-audience", "section");
+    const controls = block(panel, "pd-row pd-controls");
     element("h2", tr("Audience & DAU"), controls);
-    const range = selector(tr("Audience window"), {
-      "7d": tr("7 days"), "30d": tr("30 days"), "90d": tr("90 days")
-    }, controls);
-    range.value = "30d";
-    const audienceTraffic = selector(tr("Audience traffic"), {
-      organic: tr("Organic only"), all: tr("All traffic"), admin: tr("Admin accounts"), bot: tr("Bot traffic")
-    }, controls);
-    const audience = element("div", "", panel);
-    audience.setAttribute("aria-live", "polite");
-    let generation = 0;
-    async function loadAudience() {
-      const current = ++generation;
-      audience.textContent = tr("Loading…");
-      try {
-        const result = await request("/admin/monitor/audience?window=" + range.value + "&traffic=" + audienceTraffic.value);
-        if (audience.isConnected && generation === current) renderAudience(audience, result);
-      } catch (error) {
-        if (!audience.isConnected || generation !== current) return;
-        if (error.status === 401) return prompt();
-        if (error.status === 403) return root.replaceChildren(document.createTextNode(restricted));
-        audience.textContent = labels.offline;
-      }
+    const range = segments(controls, {"7d":"7d", "30d":"30d", "90d":"90d"}, "30d", loadAudience, "Audience window");
+    const filter = segments(controls, {organic:"Organic", all:"All", admin:"Admin", bot:"Bot"}, "organic", () => {
+      loadAudience();
+      if (data) renderOverview(content, data, filter.value);
+    }, "Traffic");
+    const refresh = element("button", "↻", controls);
+    refresh.className = "pd-refresh";
+    refresh.title = tr("Refresh");
+    refresh.setAttribute("aria-label", refresh.title);
+    refresh.onclick = () => { loadAudience(); loadOverview(); };
+    const audience = block(panel, "pd-results");
+    const overview = block(root, "pd-overview");
+    const bar = block(overview, "pd-row pd-mod-bar");
+    const tabs = block(bar, "pd-tabs");
+    const content = block(overview, "pd-results");
+    function activate(tab) {
+      content.dataset.tab = tab;
+      for (const button of tabs.children)
+        button.setAttribute("aria-pressed", String(button.dataset.tab === tab));
     }
-    range.onchange = audienceTraffic.onchange = loadAudience;
-    const bar = element("div", "", root);
-    bar.className = "pd-mod-bar";
-    function selector(label, options, parent = bar) {
-      const select = element("select", "", parent);
-      select.setAttribute("aria-label", label);
-      for (const [value, name] of Object.entries(options)) element("option", name, select).value = value;
-      return select;
+    for (const [id, title] of Object.entries({reading:"Reading & engagement", health:"API health", accounts:"Accounts & community"})) {
+      const button = element("button", tr(title), tabs);
+      button.dataset.tab = id;
+      button.onclick = () => activate(id);
     }
-    const period = selector(tr("Time window"), {
-      "24h": tr("24 hours"), "7d": tr("7 days"), "30d": tr("30 days")
-    });
-    const filter = selector(tr("Traffic"), {
-      organic: tr("Organic only"), all: tr("Compare all"),
-      admin: tr("Admin accounts"), bot: tr("Bot traffic")
-    });
+    activate("reading");
+    const period = segments(bar, {"24h":"24h", "7d":"7d", "30d":"30d"}, "24h", loadOverview, "Time window");
     element("a", labels.moderation, bar).href = en ? "/en/moderation/" : "/moderation/";
-    const status = element("div", "", root);
-    status.setAttribute("role", "status");
-    const content = element("div", "", root);
-    let version = 0, data;
-    async function loadOverview() {
-      const current = ++version;
-      content.replaceChildren();
-      data = null;
-      showLoading(status, "metrics");
+
+    let data;
+    async function load(target, url, render) {
+      showLoading(target, "metrics");
+      const pending = target.firstChild;
       try {
-        const result = await request("/admin/monitor/overview?window=" + period.value);
-        if (!content.isConnected || current !== version) return;
-        data = result;
-        status.textContent = "";
-        renderOverview(content, data, filter.value);
+        const result = await request("/admin/monitor/" + url);
+        if (pending.isConnected) render(target, result);
       } catch (error) {
-        if (!content.isConnected || current !== version) return;
-        if (error.status === 401) return prompt();
-        if (error.status === 403) return root.replaceChildren(document.createTextNode(restricted));
-        status.textContent = labels.offline;
+        if (!pending.isConnected) return;
+        if (error.status === 401 || error.status === 403) return prompt(error.status === 403);
+        target.replaceChildren();
+        block(target, "pd-notice").textContent = labels.offline;
       }
     }
-    content.className = "pd-overview";
+    function loadAudience() {
+      load(audience, "audience?window=" + range.value + "&traffic=" + filter.value, renderAudience);
+    }
+    function loadOverview() {
+      data = null;
+      load(content, "overview?window=" + period.value, (target, result) => {
+        data = result;
+        renderOverview(target, result, filter.value);
+      });
+    }
     loadAudience();
-    filter.onchange = () => { if (data) renderOverview(content, data, filter.value); };
-    period.onchange = loadOverview;
     loadOverview();
   }
 
@@ -344,47 +368,129 @@
   }
 
   function trend(root, series, keys, hourly, title) {
+    root.replaceChildren();
+    if (!series.length) return element("small", tr("No records"), root);
+    const audience = keys[0] === "dau" || keys[0] === "pv";
     const peak = Math.max(1, ...series.flatMap(point => keys.map(key => point[key])));
+    const sparse = audience && series.filter(p => p[keys[0]]).length <= 1;
+    const compact = matchMedia("(max-width: 760px)").matches;
+    const height = !audience ? 106 : sparse ? 70 : compact ? 118 : 188;
+    const baseline = sparse ? height - 6 : height;
+    const last = series.length - 1;
+    const ticks = audience && !sparse ? 4 : 2;
+    const max = audience ? Math.ceil(peak / ticks) * ticks : peak;
+    const x = i => last ? 100 * i / last : 50;
+    const y = n => baseline - (baseline - 10) * n / max;
     function svgNode(tag, attrs, parent) {
       const node = document.createElementNS("http://www.w3.org/2000/svg", tag);
       for (const [key, value] of Object.entries(attrs)) node.setAttribute(key, value);
       parent.append(node);
       return node;
     }
-    const chart = svgNode("svg", { viewBox: "0 0 640 200", role: "img",
-      "aria-label": title }, root);
-    const x = i => 58 + 544 * i / (series.length - 1);
-    const y = n => 165 - 145 * n / peak;
-    for (const n of new Set([0, Math.round(peak / 2), peak])) {
-      svgNode("line", { x1: x(0), x2: 602, y1: y(n), y2: y(n) }, chart);
-      svgNode("text", { x: 50, y: y(n) + 5, "text-anchor": "end" }, chart).textContent = n;
+    const plot = block(root, "pd-plot");
+    const chart = svgNode("svg", { width:"100%", height:height + 30, role:"img",
+      tabindex:0, "aria-label": title }, plot);
+    const levels = Array.from({length:ticks + 1}, (_, i) => Math.round(i * max / ticks));
+    for (const n of new Set(levels)) {
+      svgNode("line", { x1:0, x2:"100%", y1:y(n), y2:y(n) }, chart);
+      svgNode("text", { x:-10, y:y(n) + 4, "text-anchor":"end" }, chart).textContent = n;
     }
-    for (let i = 0; i <= 4; i++) {
-      const index = Math.round(i * (series.length - 1) / 4);
-      svgNode("text", { x: x(index), y: 190, "text-anchor": "middle" }, chart).textContent =
-        date(series[index].ts, hourly ? { hour: "2-digit", minute: "2-digit" } : { month: "numeric", day: "numeric" });
+    const tickCount = Math.min(6, last);
+    for (let i = 0; i <= tickCount; i++) {
+      const index = Math.round(i * last / (tickCount || 1));
+      const text = svgNode("text", { x:x(index) + "%", y:height + 23, "text-anchor":"middle" }, chart);
+      if (i % 2 && i !== tickCount) text.classList.add("pd-minor");
+      text.textContent = date(series[index].ts, hourly ? { hour:"2-digit", minute:"2-digit" } : { month:"numeric", day:"numeric" });
     }
+    const curves = svgNode("g", {}, chart);
+    const observer = new ResizeObserver(([entry]) => {
+      if (!chart.isConnected) return observer.disconnect();
+      if (audience && !sparse && compact !== matchMedia("(max-width: 760px)").matches) {
+        observer.disconnect();
+        return trend(root, series, keys, hourly, title);
+      }
+      curves.setAttribute("transform", "scale(" + entry.contentRect.width / 100 + " 1)");
+    });
+    observer.observe(chart);
     for (const key of keys.slice().reverse()) {
-      svgNode("polyline", { class: key, points: series.map((p, i) => x(i) + "," + y(p[key])).join(" ") }, chart);
+      const points = series.map((p, i) => x(i) + "," + y(p[key])).join(" ");
+      const gradient = svgNode("linearGradient", {id:"fill-" + key, x2:0, y2:1, class:key}, curves);
+      for (const [offset, opacity] of [[0, .18], [1, .015]])
+        svgNode("stop", {offset, "stop-color":"currentColor", "stop-opacity":opacity}, gradient);
+      svgNode("polygon", {points:"0," + baseline + " " + points + " 100," + baseline, fill:"url(#fill-" + key + ")"}, curves);
+      svgNode("polyline", { class:key, points }, curves);
+      svgNode("circle", {cx:x(last) + "%", cy:y(series[last][key]), r:4, class:key}, chart);
     }
+    const guide = svgNode("line", {y1:0, y2:height, visibility:"hidden", class:"pd-guide"}, chart);
+    const tip = block(plot, "pd-tooltip", "output");
+    tip.hidden = true;
+    let index = last;
+    function show(i) {
+      index = Math.max(0, Math.min(i, last));
+      const point = series[index];
+      const pos = x(index) + "%";
+      guide.setAttribute("visibility", "visible");
+      guide.setAttribute("x1", pos);
+      guide.setAttribute("x2", pos);
+      tip.hidden = false;
+      tip.style.left = pos;
+      tip.style.transform = index > last / 2 ? "translateX(-100%)" : "";
+      tip.textContent = date(point.ts, hourly ? undefined : {month:"short", day:"numeric"});
+      for (const key of keys) element("span", (kinds[key] || key.toUpperCase()) + "  " + point[key], tip);
+    }
+    chart.onpointermove = chart.onclick = e => {
+      const rect = chart.getBoundingClientRect();
+      show(Math.round((e.clientX - rect.left) * last / rect.width));
+    };
+    chart.onfocus = () => show(index);
+    chart.onblur = chart.onpointerleave = () => {
+      tip.hidden = true;
+      guide.setAttribute("visibility", "hidden");
+    };
+    chart.onkeydown = e => {
+      if (e.key === "Escape") chart.onblur();
+      if (e.key === "ArrowLeft" || e.key === "ArrowRight") show(index + (e.key === "ArrowLeft" ? -1 : 1));
+    };
   }
 
-  function monitorTable(parent, title, headers, records, main = false) {
-    element(main ? "h2" : "h3", title, parent);
+  function monitorTable(parent, title, headers, records, routes = false, weights = []) {
+    parent = block(parent, "pd-box pd-list");
+    const heading = block(parent, "pd-row");
+    element("h3", title, heading);
     if (!records.length) return element("small", tr("No records"), parent);
     const wrap = element("div", "", parent);
     wrap.className = "pd-table";
     const grid = element("table", "", wrap);
+    const hint = element("button", "", heading);
+    hint.type = "button";
+    hint.className = "pd-scroll-hint";
+    hint.hidden = true;
+    const atEnd = () => wrap.scrollLeft + wrap.clientWidth >= wrap.scrollWidth - 1;
+    function updateHint() {
+      hint.hidden = wrap.clientWidth === 0 || wrap.scrollWidth <= wrap.clientWidth + 1;
+      if (!hint.hidden) hint.textContent = atEnd() ? "← " + tr("Scroll left") : tr("Scroll right") + " →";
+    }
+    hint.onclick = () => wrap.scrollTo({ left: atEnd() ? 0 : wrap.scrollLeft + wrap.clientWidth * 0.8 });
+    wrap.onscroll = updateHint;
+    const observer = new ResizeObserver(() => {
+      if (wrap.isConnected) updateHint();
+      else observer.disconnect();
+    });
+    observer.observe(wrap);
+    observer.observe(grid);
     const head = grid.createTHead().insertRow();
     for (const label of headers) element("th", label, head);
     const body = grid.createTBody();
-    for (const record of records) {
+    const max = Math.max(1, ...weights);
+    for (const [index, record] of records.entries()) {
       const row = body.insertRow();
+      if (routes) row.className = record[4] ? "pd-failing" : "pd-healthy";
       record.forEach((value, i) => {
         const cell = row.insertCell();
-        if (!main) cell.dataset.label = headers[i];
+
         if (headers[i] === tr("Traffic")) badge(cell, value);
-        else cell.textContent = value ?? "—";
+        else cell.textContent = typeof value === "string" ? publicText(value) : value ?? "—";
+        if (!i && weights.length) meter(cell, weights[index] / max);
       });
     }
   }
@@ -396,26 +502,68 @@
     const percent = rate => rate == null ? "—" : (rate * 100).toFixed(1) + "%";
     const y = data.yesterday;
     for (const [label, value] of [
-      ["Yesterday’s DAU", y.dau], ["Yesterday’s PV", y.pv],
+      ["Yesterday's DAU", y.dau], ["Yesterday's PV", y.pv],
       ["New / returning yesterday", y.new_visitors + " / " + y.returning_visitors],
       ["Deep completion rate", percent(data.deep_completion_rate)],
       ["7-day return rate", percent(data.return_rate_7d)]
     ]) element("strong", value, element("div", tr(label), cards));
-    element("small", tr("A deep read counts as complete after 90% scroll and 30 seconds of visible reading time."), root);
-    const title = tr("Daily active visitors");
-    element("h3", title, root);
-    element("small", tr("Shanghai time · Today is partial"), root);
-    trend(root, data.series, ["dau"], false, title);
-    const sessions = tr("Sessions");
-    const names = { x: "X", substack: "Substack", direct: tr("Direct"), search: tr("Search"), other: tr("Other") };
-    const sources = element("div", "", root);
-    sources.className = "pd-sources";
-    monitorTable(sources, tr("Traffic sources"), [tr("Source"), sessions],
-      data.sources.map(r => [names[r.source], r.sessions]));
-    monitorTable(root, tr("UTM campaigns"), [tr("Source"), tr("Medium"), tr("Campaign"), sessions],
-      data.utm.map(r => [r.utm_source || "—", r.utm_medium || "—", r.utm_campaign || "—", r.sessions]));
-    monitorTable(root, tr("Top 10 landing pages"), [tr("Landing page"), sessions],
-      data.landing_pages.map(r => [r.path, r.sessions]));
+    const chart = block(root, "pd-box pd-chart");
+    const head = block(chart, "pd-row");
+    element("h3", tr("Audience trend"), head);
+    const today = element("span", "", head);
+    const plot = block(chart, "pd-chart-body");
+    function draw(key) {
+      const latest = data.series[data.series.length - 1];
+      today.textContent = tr("Today") + " " + key.toUpperCase() + "  " + (latest?.[key] ?? "—");
+      trend(plot, data.series, [key], false, tr(key === "dau" ? "Daily active visitors" : "Page views"));
+    }
+    segments(head, {dau:"DAU", pv:"PV"}, "dau", draw);
+    draw("dau");
+    const note = block(chart, "pd-row pd-note");
+    element("small", tr("Shanghai time · Today is partial"), note);
+    element("small", tr("A deep read counts as complete after 90% scroll and 30 seconds of visible reading time."), note);
+
+    const pair = block(root, "pd-pair");
+    const sources = block(pair, "pd-box");
+    const heading = block(sources, "pd-row");
+    const total = data.sources.reduce((sum, row) => sum + row.sessions, 0);
+    element("h3", tr("Traffic sources"), heading);
+    element("small", total + " " + tr("Sessions"), heading);
+    const names = { x:"X", substack:"Substack", direct:tr("Direct"), search:tr("Search"), other:tr("Other") };
+    for (const r of [...data.sources].sort((a, b) => b.sessions - a.sessions)) {
+      const row = block(sources, "pd-source");
+      element("span", names[r.source], row);
+      const share = total ? r.sessions / total : 0;
+      meter(row, share);
+      element("small", percent(share), row);
+      element("span", r.sessions, row);
+    }
+    const entries = block(pair, "pd-box");
+    const switcher = block(entries, "pd-row");
+    const list = block(entries, "pd-entries");
+    function showEntries(key) {
+      list.replaceChildren();
+      if (!data[key].length) element("small", tr("No records"), list);
+      for (const r of data[key]) {
+        const row = block(list, "pd-row");
+        const item = element("span", publicText(r.path || r.utm_campaign), row);
+        if (key === "utm") element("small", publicText(r.utm_source) + " / " + publicText(r.utm_medium), item);
+        element("span", r.sessions, row);
+      }
+    }
+    segments(switcher, {landing_pages:"Landing pages", utm:"UTM campaigns"}, "landing_pages", showEntries);
+    element("small", tr("Sessions"), switcher);
+    showEntries("landing_pages");
+  }
+
+  function meter(parent, fraction) {
+    const track = block(parent, "pd-meter");
+    element("span", "", track).style.width = 100 * fraction + "%";
+  }
+
+  function publicText(value) {
+    if (!value || /@|(?:\d{1,3}\.){3}\d{1,3}|[a-f0-9]{32,}|[?&]token=|bearer /i.test(value)) return "—";
+    return en && /[\u3400-\u9fff]/.test(value) ? "—" : value;
   }
 
   function renderOverview(root, data, filter) {
@@ -430,11 +578,16 @@
     const source = tr("Referrer"), landing = tr("Landing page");
     const name = tr("Reader"), when = tr("Time");
     const keys = Object.keys(kinds).filter(selected);
+    const requestsPanel = block(root, "pd-box pd-requests");
+    const health = block(root, "pd-health");
+    const accounts = block(root, "pd-accounts");
+    const errors = keys.reduce((total, key) => total + (data.alerts?.[key] ?? totals[key]["5xx"]), 0);
+    block(health, errors ? "pd-failing" : "pd-healthy").textContent =
+      errors ? tr("Server errors") + " · " + errors : tr("No server errors");
     for (const key of keys) {
       const stats = totals[key], people = data.users[key], activity = data.activity[key];
-      badge(element("h2", "", root), key);
-      const cards = element("div", "", root);
-      cards.className = "pd-metrics";
+      if (all) badge(element("h3", "", health), key);
+      let cards = block(health, "pd-metrics");
       function card(label, value, detail) {
         const box = element("div", label, cards);
         element("strong", value, box);
@@ -449,8 +602,10 @@
       card(tr("5xx error rate"), rate == null ? "—" : (100 * rate).toFixed(2) + "%",
         "5xx · " + server + " · " + tr("4xx") + " · " + client);
       if (server > 0) cards.lastChild.className = "pd-alert";
-      card(tr("API latency"), stats.avg_ms + " ms", tr("Max ") + stats.max_ms + " ms");
+      card(tr("Average latency"), stats.avg_ms + " ms", tr("Max ") + stats.max_ms + " ms");
       if (people) {
+        if (all) badge(element("h3", "", accounts), key);
+        cards = block(accounts, "pd-metrics");
         card(tr("Registered"), people.total, tr("Today ") + people.today +
           tr(" · 7 days ") + people.last_7_days);
         card(tr("Active readers"), activity.active_users, tr("New in window ") + people.window);
@@ -459,16 +614,15 @@
       }
     }
 
-    element("h2", tr("Request trends"), root);
-    const series = data.traffic.series;
-    const legend = element("div", "", root);
-    legend.className = "pd-trend-legend";
+    const legend = block(requestsPanel, "pd-row pd-trend-legend");
+    element("h3", tr("API request trends"), legend);
     for (const key of keys) badge(legend, key);
     element("small", tr("Shanghai time · ") +
       (data.window === "24h" ? tr("Hourly") : tr("Daily")), legend);
-    trend(root, series, keys, data.window === "24h", tr("Requests by traffic class"));
-    const table = (title, headers, records, parent = root) =>
-      monitorTable(parent, title, headers, records, parent === root);
+    trend(block(requestsPanel, "pd-chart-body"), data.traffic.series, keys,
+      data.window === "24h", tr("Requests by traffic class"));
+    const table = (title, headers, records, parent = accounts, weights) =>
+      monitorTable(parent, title, headers, records, parent === health, weights);
     const routeNames = {
       me: "Account status /me", reads: "Reading history", bookmarks: "Bookmarks",
       comments: "Comments", reactions: "Reactions", auth: "Sign in", profile: "Profile and account",
@@ -482,13 +636,14 @@
     };
     const label = (names, code) => Object.hasOwn(names, code) ? tr(names[code]) : code;
     table(tr("Route health"), [tr("Route"), type, requests, tr("4xx blocked/unauth"), tr("5xx server"), latency + " (ms)"],
-      rows(data.routes).map(r => [label(routeNames, r.route_group), r.traffic_class, r.requests, r["4xx"], r["5xx"], r.avg_ms + " / " + r.max_ms]));
+      rows(data.routes).map(r => [label(routeNames, r.route_group), r.traffic_class, r.requests, r["4xx"], r["5xx"], r.avg_ms + " / " + r.max_ms]), health);
     if (data.behavior) {
       const section = element("section", "", root);
       section.className = "pd-behavior";
+      root.insertBefore(section, accounts);
       element("h2", tr("Frontend behavior"), section);
       const behavior = data.behavior;
-      const sum = field => keys.reduce((n, key) => n + behavior.totals[key][field], 0);
+      const sum = field => keys.reduce((n, key) => n + (behavior.totals[key][field] ?? 0), 0);
       const cards = element("div", "", section);
       cards.className = "pd-metrics";
       function metric(title, value, note) {
@@ -499,20 +654,26 @@
       const half = sum("deep_scroll_50"), end = sum("deep_scroll_90");
       metric("Page views", sum("page_views"));
       metric("Interactions", sum("interactions"), "Excludes page views");
-      metric("Card clicks", sum("card_clicks"));
-      metric("Deep opens", sum("deep_opens"));
-      metric("Deep read depth", half + " / " + end, "50% / 90% scroll");
       metric("Completion rate", half ? (end * 100 / half).toFixed(1) + "%" : "—", "90% divided by 50%");
       const names = { page_view: "Page views", card_click: "Card clicks", deep_open: "Deep opens",
         deep_complete: "Deep completions", deep_scroll: "Deep read depth", track_switch: "Track switches", date_pick: "Date picks",
         search_submit: "Searches", bookmark_toggle: "Bookmarks", share_click: "Shares", reaction_click: "Reactions" };
-      const summary = element("div", "", section);
-      summary.className = "pd-behavior-summary";
-      for (const [event, field] of [["track_switch", "track_switches"], ["date_pick", "date_picks"],
-        ["search_submit", "searches"], ["bookmark_toggle", "bookmarks"], ["share_click", "shares"],
-        ["reaction_click", "reactions"]]) {
-        element("span", label(names, event) + " " + sum(field), summary);
+      const pair = block(section, "pd-pair");
+      function breakdown(title, items) {
+        const panel = block(pair, "pd-box");
+        element("h3", tr(title), panel);
+        const peak = Math.max(1, ...items.map(item => sum(item[1])));
+        for (const [label, field] of items) {
+          const row = block(panel, "pd-source");
+          element("span", tr(label), row);
+          meter(row, sum(field) / peak);
+          element("span", sum(field), row);
+        }
       }
+      breakdown("Reading funnel", [["Card clicks", "card_clicks"], ["Deep opens", "deep_opens"],
+        ["50% scroll", "deep_scroll_50"], ["90% scroll", "deep_scroll_90"], ["Deep completions", "deep_completions"]]);
+      breakdown("Engagement", [["Track switches", "track_switches"], ["Date picks", "date_picks"],
+        ["Searches", "searches"], ["Bookmarks", "bookmarks"], ["Shares", "shares"], ["Reactions", "reactions"]]);
       const pages = { daily: "Daily report", weekly: "Weekly report", deep_index: "Deep dive index",
         deep_article: "Deep article", timemachine: "Time machine", search: "Search", library: "Library", other: "Other" };
       const details = { click: "Click", swipe: "Swipe", add: "Add", remove: "Remove", toggle: "Toggle",
@@ -521,15 +682,17 @@
       const tracks = { generative: "Generative", personalization: "Personalization", retrieval: "AI Search",
         infra: "Infrastructure", embodied: "Embodied AI", all: "All tracks" };
       const language = code => tr(code === "zh" ? "Chinese" : "English");
-      table(tr("Page views by page type"), [tr("Page type"), tr("Language"), type, tr("Count")],
-        rows(behavior.pages).map(r => [label(pages, r.page_type), language(r.lang), r.traffic_class, r.count]), section);
-      table(tr("Event breakdown"), [tr("Event"), tr("Detail"), type, tr("Count")],
-        rows(behavior.events).map(r => [label(names, r.event_name), label(details, r.detail) || "—", r.traffic_class, r.count]), section);
       table(tr("Top engaged papers"), [tr("Paper / slug"), tr("Track"), tr("Language"), type,
         tr("Card clicks"), tr("Deep opens"), tr("50% scroll"), tr("90% scroll")],
         rows(behavior.top_papers).map(r => [r.slug, label(tracks, r.track) || "—", language(r.lang),
-          r.traffic_class, r.card_clicks, r.deep_opens, r.deep_scroll_50, r.deep_scroll_90]), section);
+          r.traffic_class, r.card_clicks, r.deep_opens, r.deep_scroll_50, r.deep_scroll_90]), section,
+        rows(behavior.top_papers).map(r => r.total ?? r.card_clicks + r.deep_opens + r.deep_scroll_50 + r.deep_scroll_90));
       element("small", tr("Paper rankings include whole Shanghai days overlapping the window."), section);
+      const detailsPair = block(section, "pd-pair");
+      table(tr("Page views by page type"), [tr("Page type"), tr("Language"), type, tr("Count")],
+        rows(behavior.pages).map(r => [label(pages, r.page_type), language(r.lang), r.traffic_class, r.count]), detailsPair);
+      table(tr("Event breakdown"), [tr("Event"), tr("Detail"), type, tr("Count")],
+        rows(behavior.events).map(r => [label(names, r.event_name), label(details, r.detail) || "—", r.traffic_class, r.count]), detailsPair);
     }
     if (filter !== "bot") table(tr("Reader directory"),
       [name, type, tr("Providers"), tr("Joined"), reads, bookmarks, comments, tr("Last active")],
@@ -542,8 +705,9 @@
     table(tr("Signup sources"), [type, ...(showEvent ? [tr("Event")] : []), source, "UTM", landing, tr("Signups")],
       sources.map(r => [r.traffic_class, ...(showEvent ? [label(eventNames, r.event_type)] : []),
         r.referrer_host, r.utm_source, r.landing_path, r.signups]));
+    const audit = block(root, "pd-health");
     table(tr("Recent audit events"), [when, type, tr("Event"), name, tr("Provider"), source, landing],
-      rows(data.audit).map(r => [date(r.created_at), r.traffic_class, label(eventNames, r.event_type), r.display_name, r.provider, r.referrer_host, r.landing_path]));
+      rows(data.audit).map(r => [date(r.created_at), r.traffic_class, label(eventNames, r.event_type), r.display_name, r.provider, r.referrer_host, r.landing_path]), audit);
   }
 
   let feedVersion = 0;
