@@ -320,12 +320,15 @@
         element("strong", value, box);
         element("small", detail, box);
       }
-      const rate = stats.requests ? (100 * stats.errors / stats.requests).toFixed(2) + "%" : "—";
+      const server = stats.server_err_5xx ?? stats["5xx"];
+      const client = stats.client_err_4xx ?? stats["4xx"];
+      const rate = stats.server_error_rate_5xx ?? (stats.requests ? server / stats.requests : null);
       card(requests, stats.requests, key === "organic"
         ? kinds.admin + " " + totals.admin.requests + " · " + kinds.bot + " " + totals.bot.requests
-        : "4xx " + stats["4xx"]);
-      card(tr("Error rate"), rate, "5xx · " + data.alerts[key]);
-      if (data.alerts[key]) cards.lastChild.className = "pd-alert";
+        : "");
+      card(tr("5xx error rate"), rate == null ? "—" : (100 * rate).toFixed(2) + "%",
+        "5xx · " + server + " · " + tr("4xx") + " · " + client);
+      if (server > 0) cards.lastChild.className = "pd-alert";
       card(tr("API latency"), stats.avg_ms + " ms", tr("Max ") + stats.max_ms + " ms");
       if (people) {
         card(tr("Registered"), people.total, tr("Today ") + people.today +
@@ -397,7 +400,7 @@
       account_delete: "Account deletion", admin_action: "Admin action"
     };
     const label = (names, code) => Object.hasOwn(names, code) ? tr(names[code]) : code;
-    table(tr("Route health"), [tr("Route"), type, requests, "4xx", "5xx", latency + " (ms)"],
+    table(tr("Route health"), [tr("Route"), type, requests, tr("4xx blocked/unauth"), tr("5xx server"), latency + " (ms)"],
       rows(data.routes).map(r => [label(routeNames, r.route_group), r.traffic_class, r.requests, r["4xx"], r["5xx"], r.avg_ms + " / " + r.max_ms]));
     if (filter !== "bot") table(tr("Reader directory"),
       [name, type, tr("Providers"), tr("Joined"), reads, bookmarks, comments, tr("Last active")],
