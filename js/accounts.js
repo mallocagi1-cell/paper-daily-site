@@ -6,6 +6,35 @@
   const api = "https://api.paper-daily.com/v1";
   const en = document.documentElement.lang.startsWith("en") || location.pathname.startsWith("/en/");
   const labels = dialog.dataset;
+  const attrKey = "pd_attribution_v1";
+  function firstVisit() {
+    let saved;
+    try { saved = JSON.parse(sessionStorage.getItem(attrKey)); } catch {}
+    const attr = {};
+    const sensitive = /(?:\d{1,3}\.){3}\d{1,3}|\b\d{6}\b|[a-f0-9]{32,}/i;
+    const path = saved ? saved.landing_path : location.pathname;
+    if (typeof path === "string" && !sensitive.test(path) && /^\/(?!\/)[\w./-]{0,255}$/.test(path))
+      attr.landing_path = path;
+    let host = saved?.referrer_host;
+    if (!saved && document.referrer) {
+      try {
+        const ref = new URL(document.referrer);
+        if (/^https?:$/.test(ref.protocol)) host = ref.hostname;
+      } catch {}
+    }
+    if (typeof host === "string" && host.length <= 253 && !sensitive.test(host) && host !== location.hostname &&
+        !/(^|\.)paper-daily\.com$/i.test(host) && /^(?:[a-z0-9-]+\.)+[a-z]{2,63}$/i.test(host))
+      attr.referrer_host = host;
+    const query = new URLSearchParams(location.search);
+    for (const key of ["utm_source", "utm_medium", "utm_campaign"]) {
+      const value = saved ? saved[key] : query.get(key);
+      if (typeof value === "string" && !sensitive.test(value) && /^[\p{L}\p{N}_. -]{1,80}$/u.test(value))
+        attr[key] = value.trim();
+    }
+    try { sessionStorage.setItem(attrKey, JSON.stringify(attr)); } catch {}
+    return attr;
+  }
+  const attribution = firstVisit();
   const routes = { bookmarks: "/bookmarks", read_history: "/read", reactions: "/reactions" };
   const stamps = { bookmarks: "saved_at", read_history: "read_at", reactions: "created_at", comments: "created_at" };
   const storageKey = lane => "pd_" + lane + "_v1";
@@ -784,7 +813,51 @@
     throw new Error();
   }
 
+  function initDataControls() {
+    const download = $("#pd-export"), panel = $("#pd-delete");
+    const input = $("#pd-confirm"), confirm = $("#pd-delete-confirm");
+    download.onclick = async () => {
+      download.disabled = true;
+      try {
+        const data = await request("/me/export");
+        const link = document.createElement("a");
+        link.href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: "application/json" }));
+        link.download = "paper-daily-account-export.json";
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+      } catch (error) { notice(error.message); }
+      finally { download.disabled = false; }
+    };
+    panel.ontoggle = () => {
+      if (panel.open) input.focus();
+      else { input.value = ""; confirm.disabled = true; }
+    };
+    input.oninput = () => { confirm.disabled = signingOut || input.value !== "DELETE"; };
+    confirm.onclick = async () => {
+      if (signingOut || input.value !== "DELETE") return;
+      signingOut = confirm.disabled = true;
+      try {
+        await request("/me/delete", { confirm: "DELETE" });
+        try {
+          localStorage.removeItem(queueKey());
+          for (const key of Object.keys(routes)) localStorage.removeItem(storageKey(key));
+          sessionStorage.removeItem("pd_synced_v1_" + user.id);
+          sessionStorage.removeItem(attrKey);
+        } catch {}
+        pending = [];
+        state = anonymous();
+        showAccount(null);
+        location.reload();
+      } catch (error) {
+        signingOut = false;
+        input.oninput();
+        notice(error.message);
+      }
+    };
+  }
+
   function initEditor() {
+    initDataControls();
     const editor = $("#pd-editor"), details = $("#pd-details"), file = $("#pd-file");
     const { display_name: name, bio } = details.elements;
     const save = details.querySelector("[type=submit]"), error = details.querySelector("[role=alert]");
@@ -864,8 +937,11 @@
 
   function openLogin() {
     if (dialog.open) return;
-    $("#pd-google").href = api + "/auth/google/start?next=" +
-      encodeURIComponent(location.pathname + location.search + location.hash) + "&origin=" + encodeURIComponent(location.origin);
+    // Forward in-page anchors without carrying query strings or fragment parameters into OAuth state.
+    const anchor = /^#[a-z][\w-]{0,99}$/i.test(location.hash) ? location.hash : "";
+    const next = location.pathname + anchor;
+    $("#pd-google").href = api + "/auth/google/start?" +
+      new URLSearchParams({ next, origin: location.origin, ...attribution });
     // Prevent even transient focus during showModal, before a soft keyboard can open.
     const emailPanel = $("#pd-email-step");
     emailPanel.inert = true;
@@ -979,7 +1055,7 @@
     for (const b of form.querySelectorAll("button:not(#pd-close)")) b.disabled = true;
     try {
       if (verify) {
-        const result = await request("/auth/email/verify", { email, code: code.value });
+        const result = await request("/auth/email/verify", { email, code: code.value, attribution });
         dialog.close();
         accountReady = connect(result.user);
         await accountReady;
