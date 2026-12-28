@@ -91,7 +91,7 @@ function warmPoster(){if(posterCache||warming)return;warming=true;
  genPoster().then(function(bd){posterCache={blob:bd[0],dataUrl:bd[1]};if(!blobUrl){blobUrl=URL.createObjectURL(bd[0]);posterBlob=bd[0]}})
  .catch(function(){}).then(function(){warming=false})}
 function poster(){close();ga('poster');var o=doc.createElement('div');o.className='pd-ps';o.setAttribute('role','dialog');o.setAttribute('aria-modal','true');o.setAttribute('aria-label',T.poster);
- o.innerHTML='<button type="button" class="pd-ps-x" data-pd-act="close" aria-label="'+esc(T.close)+'">\u00d7</button><div class="pd-ps-ld" role="status"><div class="pd-spin"></div>'+esc(T.loading)+'</div>';
+ o.innerHTML='<button type="button" class="pd-ps-x" data-pd-act="close" aria-label="'+esc(T.close)+'">\u00d7</button><div class="pd-loading pd-loading--poster" role="status" aria-busy="true" aria-label="'+esc(T.loading)+'"><div></div><div></div></div>';
  doc.body.appendChild(o);cur={nodes:[o],btn:null,focus:false};var me=cur;
  if(posterCache&&posterCache.blob){paintPoster(o,posterCache.blob,posterCache.dataUrl);return}
  /* double rAF: let the loading shell paint before poster.js / FontFace / 2x canvas / planA block the main thread */

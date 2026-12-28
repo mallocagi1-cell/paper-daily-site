@@ -752,10 +752,10 @@
       (r.notice ? '<div class="pages-notice">' + escapeHtml(r.notice) + "</div>" : "") +
       // 2026-10-26 (Felix: "存在的意义是什么"): the "standalone report ↗ · 深度解读 N 篇 →" row under the
       // report is gone; the old standalone report pages are now redirect stubs to /<date>/<track>/, 深度解读 is in the nav.
-      '<div id="report-body"><div class="empty-state"><span class="spinner"></span></div></div>';
-    // Keep the document tall through the shell's layout reads until the report replaces the spinner.
+      '<div id="report-body">' + reportLoading + '</div>';
+    // Keep the document tall through the shell's layout reads until the report replaces the skeleton.
     if (swipeScrollY) {
-      main.querySelector("#report-body .empty-state").style.minHeight = (swipeScrollY + window.innerHeight) + "px";
+      main.querySelector("#report-body .pd-loading").style.minHeight = (swipeScrollY + window.innerHeight) + "px";
     }
     placeDailyPicker();
     const tabsRow = main.querySelector(".daily-tabs");
@@ -1056,7 +1056,7 @@
       '<div class="daily-controls weekly-controls"><div class="ribbon track-tabs daily-tabs weekly-tabs">' + tabs + '</div>' +
       '<div class="issue-bar">' + renderWeekNav(r) + '</div></div>' +
       (r.notice ? '<div class="pages-notice">' + escapeHtml(r.notice) + "</div>" : "") +
-      '<div class="weekly-pager"><div id="report-body"><div class="empty-state"><span class="spinner"></span></div></div></div>';
+      '<div class="weekly-pager"><div id="report-body">' + reportLoading + '</div></div>';
     setBodyTrack(r.track);
     const row = main.querySelector(".weekly-tabs");
     const active = row.querySelector(".active");
@@ -1364,6 +1364,8 @@
     });
   } catch (e) { /* old browsers */ }
 
+  // Keep the localized first-paint skeleton for subsequent daily and weekly switches.
+  const reportLoading = document.querySelector(".seo-boot").innerHTML;
   function boot() {
     themeLabel();
     fetch("data.json", { cache: "no-store" })

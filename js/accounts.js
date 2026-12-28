@@ -233,6 +233,16 @@
     organic: tr("Organic"), admin: tr("Admin"), bot: tr("Bot")
   };
 
+  function showLoading(container, variant, label = labels.loading) {
+    const skeleton = document.createElement("div");
+    skeleton.className = "pd-loading pd-loading--" + variant;
+    skeleton.setAttribute("role", "status");
+    skeleton.setAttribute("aria-busy", "true");
+    skeleton.setAttribute("aria-label", label);
+    skeleton.innerHTML = "<div></div>".repeat(variant === "compact" ? 1 : 3);
+    container.replaceChildren(skeleton);
+  }
+
   function monitorPanel() {
     const root = $("#pd-monitor-body");
     if (!root) return;
@@ -265,7 +275,7 @@
       admin: tr("Admin accounts"), bot: tr("Bot traffic")
     });
     element("a", labels.moderation, bar).href = en ? "/en/moderation/" : "/moderation/";
-    const status = element("p", "", root);
+    const status = element("div", "", root);
     status.setAttribute("role", "status");
     const content = element("div", "", root);
     let version = 0, data;
@@ -273,7 +283,7 @@
       const current = ++version;
       content.replaceChildren();
       data = null;
-      status.textContent = tr("Loading…");
+      showLoading(status, "metrics");
       try {
         const result = await request("/admin/monitor/overview?window=" + period.value);
         if (!content.isConnected || current !== version) return;
@@ -545,7 +555,7 @@
     async function loadFeed() {
       const version = ++feedVersion;
       list.replaceChildren();
-      status.textContent = tr("Loading…");
+      showLoading(status, "list");
       try {
         const data = await request(base + tab + filter);
         if (version !== feedVersion) return;
@@ -736,7 +746,7 @@
       if (!id) { status.textContent = invalid; return; }
       const paper_id = "arxiv:" + id;
       const account = user.id;
-      status.textContent = importLabels.loading;
+      showLoading(status, "compact", importLabels.loading);
       submit.disabled = input.readOnly = true;
       try {
         await indexReady;
@@ -1307,7 +1317,7 @@
     const version = ++noticeVersion;
     panel.hidden = false;
     bell.setAttribute("aria-expanded", "true");
-    messages.textContent = "…";
+    showLoading(messages, "compact");
     $("#pd-read-all").disabled = true;
     try {
       const data = await request("/notifications");

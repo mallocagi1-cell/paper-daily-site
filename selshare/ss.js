@@ -1,5 +1,4 @@
-/* Paper Daily 划词分享 (select-to-share, Felix 2026-10-28, direction B). Built into selshare/ss.js by src/selshare.py,
-   which documents the behaviour; gates: selshare.check (static) + selshare_check.py (rendered). */
+/* Paper Daily select-to-share. See selshare.py and selshare_check.py. */
 (function(){
 var doc=document,S=doc.currentScript,dEl=doc.getElementById('pd-share-data'),A=doc.getElementById('article');
 if(!S||!dEl||!A||!window.getSelection)return;
@@ -178,7 +177,7 @@ function opts(q,st){var p=D.p||{};return {style:st,lang:D.lang,quote:q.quote,bef
  sec:q.sec,durl:p.durl||'',scan:p.scan||'',tag:p.tag||'',qr:D.qr,from:T.from}}
 function renderCard(i){if(!ps)return;i=i||0;ps.style_=i;var me=ps,st=STY[i],im=ps.querySelector('.pd-ss-im'),acts=ps.querySelector('.pd-ss-acts'),hint=ps.querySelector('.pd-ss-hint');
  [].forEach.call(ps.querySelectorAll('[data-ss=st]'),function(b,j){b.setAttribute('aria-selected',j===i?'true':'false')});
- acts.innerHTML='';hint.textContent='';im.innerHTML='<div class="pd-ss-ld" role="status"><i></i>'+esc(T.loading)+'</div>';
+ acts.innerHTML='';hint.textContent='';im.innerHTML='<div class="pd-loading pd-loading--poster" role="status" aria-busy="true" aria-label="'+esc(T.loading)+'"><div></div><div></div></div>';
  var go=blobs[st]?Promise.resolve(blobs[st]):loadCard().then(function(C){return C(opts(ps.q,st))}).then(function(b){return new Promise(function(res){var r=new FileReader();r.onload=function(){res({blob:b,url:r.result})};r.onerror=function(){res({blob:b,url:URL.createObjectURL(b)})};r.readAsDataURL(b)})});
  go.then(function(x){if(ps!==me||ps.style_!==i)return;blobs[st]=x;ps.cur=x;
   im.innerHTML='<img class="pd-ss-img" alt="'+esc(ps.q.quote)+'" src="'+x.url+'">';hint.textContent=touch()||WX?T.save:T.saveDesk;

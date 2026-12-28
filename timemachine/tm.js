@@ -475,7 +475,7 @@
     var href = b.getAttribute("data-dive"), abs = new URL(href, location.href).href;
     document.getElementById("tm-ropen").setAttribute("href", href);
     toc.hidden = true; document.getElementById("tm-toc-b").setAttribute("aria-expanded", "false");
-    rbody.innerHTML = '<p class="tm-loading">' + T.loading + "</p>";
+    rbody.innerHTML = '<div class="pd-loading pd-loading--article" role="status" aria-busy="true" aria-label="' + T.loading + '"><div></div><div></div><div></div></div>';
     rbody.scrollTop = 0; prog();
     var p = cache[abs] || (cache[abs] = fetch(abs, { credentials: "same-origin" }).then(function (r) {
       if (!r.ok) throw new Error(r.status); return r.text();
@@ -513,7 +513,7 @@
       return adopt(doc, abs).then(function () { if (st.i !== want || st.mode !== "read") return; place(doc, art, h1, abs); });
     }).catch(function () {
       if (st.i !== want) return;
-      rbody.innerHTML = '<p class="tm-loading">' + T.fail + ' <a href="' + href + '">' + T.open + " →</a></p>";
+      rbody.innerHTML = '<p class="tm-error">' + T.fail + ' <a href="' + href + '">' + T.open + " →</a></p>";
     });
   }
   // The dive's own content stylesheets (KaTeX, Hoot 图解, ...) must be on this page, or figures fall back to UA styles

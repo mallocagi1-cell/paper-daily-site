@@ -22,6 +22,7 @@
   // Shared by the SPA and static pages. Keep the footer controls themselves
   // so theme handlers and the SPA's changing language URL follow them.
   var desktop = matchMedia("(width > 720px)");
+  const bookPath = "M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14";
   function setupRail() {
     var nav = document.querySelector(".navwrap .nav");
     var footer = document.querySelector(".site-foot .sf-tools");
@@ -72,13 +73,62 @@
       link.prepend(tab.querySelector("svg").cloneNode(true));
     });
     $("nav-deep-readings").insertAdjacentHTML("afterbegin",
-      '<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14"/></svg>');
+      '<svg aria-hidden="true" viewBox="0 0 24 24"><path d="' + bookPath + '"/></svg>');
   }
   setupRail();
+
+  function setupFloatingNav(bar) {
+    const tabs = bar.querySelector(".mobile-tabs");
+    const button = bar.querySelector(".mobile-expand");
+    const icon = button.querySelector("path");
+    function updateIcon() {
+      const current = tabs.querySelector("[aria-current] path");
+      let path = tabs.querySelector("path").getAttribute("d");
+      if (current) path = current.getAttribute("d");
+      else if (/\/(deep-readings|papers)\//.test(location.pathname)) path = bookPath;
+      else if (app || location.pathname.includes("/search/")) path = "M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0 M15 15l6 6";
+      icon.setAttribute("d", path);
+    }
+    new MutationObserver(updateIcon).observe(tabs, {subtree:true, attributeFilter:["aria-current"]});
+    updateIcon();
+
+    // Track distance from the last turning point, ignoring elastic overscroll.
+    let anchor = window.scrollY;
+    function setCollapsed(collapsed, y) {
+      anchor = y;
+      if (tabs.inert === collapsed) return;
+      tabs.inert = collapsed;
+      button.inert = !collapsed;
+      bar.classList.toggle("is-collapsed", collapsed);
+    }
+    function onScroll() {
+      if (desktop.matches) return;
+      const max = document.documentElement.scrollHeight - innerHeight;
+      const y = Math.max(0, Math.min(max, window.scrollY));
+      if (max <= 144 || y <= 48 || y >= max - 2) {
+        setCollapsed(false, y <= 48 ? 0 : y);
+      } else if (tabs.inert) {
+        anchor = Math.max(anchor, y);
+        if (anchor - y >= 20) setCollapsed(false, y);
+      } else {
+        anchor = Math.min(anchor, y);
+        if (y - anchor >= 72) setCollapsed(true, y);
+      }
+    }
+    button.addEventListener("click", event => {
+      setCollapsed(false, window.scrollY);
+      if (!event.detail) (tabs.querySelector("[aria-current]") || tabs.querySelector("a")).focus({preventScroll:true});
+    });
+    window.addEventListener("scroll", onScroll, {passive:true});
+    desktop.addEventListener("change", () => setCollapsed(false, window.scrollY));
+    window.addEventListener("resize", onScroll);
+    new ResizeObserver(onScroll).observe(document.body);
+  }
 
   function setupMobileTabs() {
     const bar = document.querySelector(".mobile-nav");
     if (!bar) return;
+    setupFloatingNav(bar);
     const links = Array.from(bar.querySelectorAll("a[data-tab]"));
     const initial = bar.querySelector("[aria-current]");
     function select(tab, optimistic = false) {
@@ -484,20 +534,24 @@
       (r.deep ? '<span class="b" title="' + TR("深度解读", "Deep dive") + '">&#128214; ' + (r.minutes ? r.minutes + "′" : TR("深读", "deep")) + "</span>" : "") + "</span>" +
       titles.subtitle + '<span class="s">' + esc(D.labels[r.track] || r.track) + " · " + mark(r.summary || r.authors || "", ts, 90, true) + "</span></a></li>";
   }
+  function pendingRows() {
+    return '<li><div class="pd-loading pd-loading--compact" role="status" aria-busy="true" aria-label="' +
+      TR("正在加载索引…", "Loading index…") + '"><div></div><div></div></div></li>';
+  }
   function ovRun() {
     if (!OV.el) return;
     var st = OV.st, g = $("pk-g"), l = $("pk-l"), all = $("pk-all");
     if (D.err && !D.man) { g.textContent = TR("索引加载失败，请刷新重试。", "Could not load the search index — please reload."); l.innerHTML = ""; return; }
-    if (!D.man) { g.innerHTML = '<span class="pk-ld">' + TR("正在加载索引…", "Loading index…") + "</span>"; l.innerHTML = ""; return; }
+    if (!D.man) { g.textContent = ""; l.innerHTML = pendingRows(); return; }
     ensure(st, !st.q);
     var res = search(st);
     OV.res = res;
     if (OV.sel >= Math.min(res.length, MAXROWS)) OV.sel = 0;
-    var busy = D.pending ? ' <span class="pk-ld">' + TR("加载中…", "loading…") + "</span>" : "";
-    g.innerHTML = (st.q ? TR("论文 · ", "Papers · ") + res.length : TR("最新论文", "Latest papers")) + busy;
+    g.innerHTML = (st.q ? TR("论文 · ", "Papers · ") + res.length : TR("最新论文", "Latest papers"));
     l.innerHTML = res.length ? res.slice(0, MAXROWS).map(ovRow).join("")
       : (D.pending ? "" : '<li class="pk-empty">' + TR("没有找到匹配的论文 — 试试更短的关键词或放宽时间范围。", "No matching papers — try a shorter keyword or a wider range.") + "</li>");
-    if (!D.pending) l.innerHTML += zBlock(st.q, res.length, "pk-zh");
+    if (D.pending) l.innerHTML += pendingRows();
+    else l.innerHTML += zBlock(st.q, res.length, "pk-zh");
     var qs = params(st);
     all.setAttribute("href", LROOT + "search/" + (qs ? "?" + qs : ""));
     all.innerHTML = st.q ? TR("查看全部 " + res.length + " 条结果 →", "See all " + res.length + " results →") : TR("打开搜索页 →", "Open search page →");
@@ -863,8 +917,7 @@
     if (state.deep) bits.push(TR("只看深度解读", "deep dives only"));
     if (state.track) bits.push(D.labels[state.track] || state.track);
     var head = "<b>" + TR(n + " 篇", n + " paper" + (n === 1 ? "" : "s")) + "</b>" + (state.q ? " · “" + esc(state.q) + "”" : "");
-    return head + (bits.length ? " · " + esc(bits.join(" · ")) : "") +
-      (D.pending ? ' <span class="sq-loading">' + TR("（正在加载更多期数…）", "(loading more issues…)") + "</span>" : "");
+    return head + (bits.length ? " · " + esc(bits.join(" · ")) : "");
   }
   var lastKey = "";
   function run() {
@@ -879,7 +932,8 @@
     } else {
       listEl.innerHTML = res.slice(0, shown).map(item).join("");
     }
-    if (!D.pending) listEl.innerHTML += zBlock(state.q, res.length, "sq-zh");
+    if (D.pending) listEl.innerHTML += pendingRows();
+    else listEl.innerHTML += zBlock(state.q, res.length, "sq-zh");
     document.dispatchEvent(new Event("pd:report"));
     var left = res.length - shown;
     moreEl.hidden = left <= 0;
@@ -921,6 +975,7 @@
       "Search " + m.count.toLocaleString() + " papers by title, summary and authors · " + m.deep_count + " deep dives · " + m.earliest_date + " – " + m.latest_date);
     update(false);
   }, function () {
+    listEl.replaceChildren();
     statusEl.textContent = TR("索引加载失败，请刷新重试。", "Could not load the search index — please reload.");
   });
 })();
