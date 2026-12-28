@@ -225,18 +225,213 @@
   });
   window.addEventListener("focus", refreshUnread);
 
-  const translations = JSON.parse($("#pd-moderation, #pd-settings")?.dataset.translation || "{}");
+  const translations = JSON.parse($("#pd-moderation, #pd-settings, #pd-monitor")?.dataset.translation || "{}");
   const tr = english => translations[english] || english;
+  const monitorTitle = labels.monitor;
+  const monitorUrl = en ? "/en/monitor/" : "/monitor/";
+  const kinds = {
+    organic: tr("Organic"), admin: tr("Admin"), bot: tr("Bot")
+  };
+
+  function monitorPanel() {
+    const root = $("#pd-monitor-body");
+    if (!root) return;
+    root.replaceChildren();
+    const restricted = tr("Administrators only");
+    function prompt() {
+      root.replaceChildren();
+      element("p", tr("Sign in with an administrator account."), root);
+      const button = element("button", tr("Sign in"), root);
+      button.type = "button";
+      button.dataset.login = "";
+      button.setAttribute("aria-haspopup", "dialog");
+    }
+    if (!user) return prompt();
+    if (!user.is_admin) return element("p", restricted, root);
+
+    const bar = element("div", "", root);
+    bar.className = "pd-mod-bar";
+    function selector(label, options) {
+      const select = element("select", "", bar);
+      select.setAttribute("aria-label", label);
+      for (const [value, name] of Object.entries(options)) element("option", name, select).value = value;
+      return select;
+    }
+    const period = selector(tr("Time window"), {
+      "24h": tr("24 hours"), "7d": tr("7 days"), "30d": tr("30 days")
+    });
+    const filter = selector(tr("Traffic"), {
+      organic: tr("Organic only"), all: tr("Compare all"),
+      admin: tr("Admin accounts"), bot: tr("Bot traffic")
+    });
+    element("a", labels.moderation, bar).href = en ? "/en/moderation/" : "/moderation/";
+    const status = element("p", "", root);
+    status.setAttribute("role", "status");
+    const content = element("div", "", root);
+    let version = 0, data;
+    async function loadOverview() {
+      const current = ++version;
+      content.replaceChildren();
+      data = null;
+      status.textContent = tr("Loading…");
+      try {
+        const result = await request("/admin/monitor/overview?window=" + period.value);
+        if (!content.isConnected || current !== version) return;
+        data = result;
+        status.textContent = "";
+        renderOverview(content, data, filter.value);
+      } catch (error) {
+        if (!content.isConnected || current !== version) return;
+        if (error.status === 401) return prompt();
+        if (error.status === 403) return root.replaceChildren(document.createTextNode(restricted));
+        status.textContent = labels.offline;
+      }
+    }
+    filter.onchange = () => { if (data) renderOverview(content, data, filter.value); };
+    period.onchange = loadOverview;
+    loadOverview();
+  }
+
+  function renderOverview(root, data, filter) {
+    root.replaceChildren();
+    const all = filter === "all";
+    const selected = key => all || filter === key;
+    const rows = list => list.filter(row => selected(row.traffic_class));
+    const date = (ts, options = { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }) =>
+      ts ? new Date(ts * 1000).toLocaleString(en ? "en-GB" : "zh-CN", { ...options, timeZone: "Asia/Shanghai" }) : "—";
+    const totals = data.traffic.totals;
+    const requests = tr("Requests"), reads = tr("Reads");
+    const bookmarks = tr("Bookmarks"), comments = tr("Comments");
+    const latency = tr("Avg / max"), type = tr("Traffic");
+    const source = tr("Referrer"), landing = tr("Landing page");
+    const name = tr("Reader"), when = tr("Time");
+    function badge(parent, key) {
+      const tag = element("span", kinds[key], parent);
+      tag.className = "pd-kind " + key;
+    }
+    const keys = Object.keys(kinds).filter(selected);
+    for (const key of keys) {
+      const stats = totals[key], people = data.users[key], activity = data.activity[key];
+      badge(element("h2", "", root), key);
+      const cards = element("div", "", root);
+      cards.className = "pd-metrics";
+      function card(label, value, detail) {
+        const box = element("div", label, cards);
+        element("strong", value, box);
+        element("small", detail, box);
+      }
+      const rate = stats.requests ? (100 * stats.errors / stats.requests).toFixed(2) + "%" : "—";
+      card(requests, stats.requests, key === "organic"
+        ? kinds.admin + " " + totals.admin.requests + " · " + kinds.bot + " " + totals.bot.requests
+        : "4xx " + stats["4xx"]);
+      card(tr("Error rate"), rate, "5xx · " + data.alerts[key]);
+      if (data.alerts[key]) cards.lastChild.className = "pd-alert";
+      card(tr("API latency"), stats.avg_ms + " ms", tr("Max ") + stats.max_ms + " ms");
+      if (people) {
+        card(tr("Registered"), people.total, tr("Today ") + people.today +
+          tr(" · 7 days ") + people.last_7_days);
+        card(tr("Active readers"), activity.active_users, tr("New in window ") + people.window);
+        card(reads, activity.reads, bookmarks + " " + activity.bookmarks + " · " + comments + " " + activity.comments +
+          " · " + tr("Reactions ") + activity.reactions);
+      }
+    }
+
+    element("h2", tr("Request trends"), root);
+    const series = data.traffic.series;
+    const legend = element("div", "", root);
+    legend.className = "pd-trend-legend";
+    for (const key of keys) badge(legend, key);
+    element("small", tr("Shanghai time · ") +
+      (data.window === "24h" ? tr("Hourly") : tr("Daily")), legend);
+    const peak = Math.max(1, ...series.flatMap(point => keys.map(key => point[key])));
+    function svgNode(tag, attrs, parent) {
+      const node = document.createElementNS("http://www.w3.org/2000/svg", tag);
+      for (const [key, value] of Object.entries(attrs)) node.setAttribute(key, value);
+      parent.append(node);
+      return node;
+    }
+    const chart = svgNode("svg", { viewBox: "0 0 640 200", role: "img",
+      "aria-label": tr("Requests by traffic class") }, root);
+    const x = i => 58 + 544 * i / (series.length - 1);
+    const y = n => 165 - 145 * n / peak;
+    for (const n of new Set([0, Math.round(peak / 2), peak])) {
+      svgNode("line", { x1: x(0), x2: 602, y1: y(n), y2: y(n) }, chart);
+      svgNode("text", { x: 50, y: y(n) + 5, "text-anchor": "end" }, chart).textContent = n;
+    }
+    for (let i = 0; i <= 4; i++) {
+      const index = Math.round(i * (series.length - 1) / 4);
+      svgNode("text", { x: x(index), y: 190, "text-anchor": "middle" }, chart).textContent =
+        date(series[index].ts, data.window === "24h" ? { hour: "2-digit", minute: "2-digit" } : { month: "numeric", day: "numeric" });
+    }
+    for (const key of keys.reverse()) {
+      svgNode("polyline", { class: key, points: series.map((p, i) => x(i) + "," + y(p[key])).join(" ") }, chart);
+    }
+
+    function table(title, headers, records) {
+      element("h2", title, root);
+      if (!records.length) return element("small", tr("No records"), root);
+      const wrap = element("div", "", root);
+      wrap.className = "pd-table";
+      const grid = element("table", "", wrap);
+      const head = grid.createTHead().insertRow();
+      for (const label of headers) element("th", label, head);
+      const body = grid.createTBody();
+      for (const record of records) {
+        const row = body.insertRow();
+        record.forEach((value, i) => {
+          const cell = row.insertCell();
+          if (headers[i] === type) badge(cell, value);
+          else cell.textContent = value ?? "—";
+        });
+      }
+    }
+    const routeNames = {
+      me: "Account status /me", reads: "Reading history", bookmarks: "Bookmarks",
+      comments: "Comments", reactions: "Reactions", auth: "Sign in", profile: "Profile and account",
+      admin: "Administration", health: "Health check", other: "Other"
+    };
+    const eventNames = {
+      otp_send: "Code sent", login_success: "Signed in", signup: "Sign-up", login_fail: "Sign-in failed",
+      otp_verify_fail: "Incorrect code", rate_limited: "Rate limit reached", logout: "Signed out",
+      export: "Data export", account_export: "Data export", delete: "Account deletion",
+      account_delete: "Account deletion", admin_action: "Admin action"
+    };
+    const label = (names, code) => Object.hasOwn(names, code) ? tr(names[code]) : code;
+    table(tr("Route health"), [tr("Route"), type, requests, "4xx", "5xx", latency + " (ms)"],
+      rows(data.routes).map(r => [label(routeNames, r.route_group), r.traffic_class, r.requests, r["4xx"], r["5xx"], r.avg_ms + " / " + r.max_ms]));
+    if (filter !== "bot") table(tr("Reader directory"),
+      [name, type, tr("Providers"), tr("Joined"), reads, bookmarks, comments, tr("Last active")],
+      data.directory.filter(r => selected(r.is_admin ? "admin" : "organic")).map(r => [
+        r.display_name || r.id, r.is_admin ? "admin" : "organic", r.providers.join(", "), date(r.created_at),
+        r.reads, r.bookmarks, r.comments, date(r.last_active)]));
+    const sources = rows(data.attribution);
+    // Signup-only aggregates omit the event code.
+    const showEvent = sources.some(r => r.event_type);
+    table(tr("Signup sources"), [type, ...(showEvent ? [tr("Event")] : []), source, "UTM", landing, tr("Signups")],
+      sources.map(r => [r.traffic_class, ...(showEvent ? [label(eventNames, r.event_type)] : []),
+        r.referrer_host, r.utm_source, r.landing_path, r.signups]));
+    table(tr("Recent audit events"), [when, type, tr("Event"), name, tr("Provider"), source, landing],
+      rows(data.audit).map(r => [date(r.created_at), r.traffic_class, label(eventNames, r.event_type), r.display_name, r.provider, r.referrer_host, r.landing_path]));
+  }
+
   let feedVersion = 0;
   function moderationPanel() {
     $("#pd-admin-link")?.remove();
+    $("#pd-monitor-link")?.remove();
+    $("#pd-console .pd-mod-bar a")?.remove();
     const allowed = user?.is_admin === true;
     if (allowed && labels.moderation) {
       const a = document.createElement("a");
       a.id = "pd-admin-link";
       a.textContent = labels.moderation;
       a.href = en ? "/en/moderation/" : "/moderation/";
-      $("#pd-logout").before(a);
+      const monitor = document.createElement("a");
+      monitor.id = "pd-monitor-link";
+      monitor.textContent = monitorTitle;
+      monitor.href = monitorUrl;
+      $("#pd-logout").before(a, monitor);
+      const bar = $("#pd-console .pd-mod-bar");
+      if (bar) element("a", monitorTitle, bar).href = monitorUrl;
     }
     const panel = $("#pd-console");
     if (!panel) return;
@@ -401,6 +596,7 @@
   function showAccount(account) {
     user = account;
     moderationPanel();
+    monitorPanel();
     scheduleUnread();
     $(".pd-account [data-login]").hidden = !!user;
     profile.hidden = bell.hidden = !user;
@@ -1251,6 +1447,7 @@
     if (result.user) return connect(result.user, result.unread_notifications);
     showAccount(null);
   }).catch(() => {
+    if (!user && $("#pd-monitor-body")) $("#pd-monitor-body").textContent = labels.offline;
     // A failed /me leaves local history available. Recover from unexpected
     // connect errors too, before the initial render reads the account state.
     if (user) {
