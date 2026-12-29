@@ -174,16 +174,19 @@
     return attrs ? "<a " + attrs + ">" + title + "</a>" : title;
   }
 
+  const DAILY_OWL = '<svg class="pd-daily-owl owl" xmlns="http://www.w3.org/2000/svg" viewBox="8 6 48 52" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path class="o c" d="M13 9.5 22.5 18.2C25.3 16.9 28.6 16.2 32 16.2S38.7 16.9 41.5 18.2L51 9.5 49 24.6C51 28 52 31.4 52 35.2 52 42.8 43 48 32 48S12 42.8 12 35.2C12 31.4 13 28 15 24.6Z" stroke-width="3"/><circle class="c" cx="24.3" cy="31.5" r="6.9"/><circle class="c" cx="39.7" cy="31.5" r="6.9"/><path d="M31.2 30.9Q32 29.3 32.8 30.9" stroke-width="2.2"/><circle class="f" cx="24.3" cy="33.4" r="2.9"/><circle class="h" cx="25.3" cy="32.4" r=".9"/><circle class="f" cx="39.7" cy="33.4" r="2.9"/><circle class="h" cx="40.7" cy="32.4" r=".9"/><path d="M19.2 22.6 28.8 24.2M44.8 22.6 35.2 24.2" stroke-width="2.4"/><path class="r" d="M10.6 44.2Q21.3 41 32 45 42.7 41 53.4 44.2V56Q42.7 53.4 32 57 21.3 53.4 10.6 56Z"/><path class="c o" d="M13 43Q22.6 40.2 32 43.8V55Q22.6 51.6 13 54ZM51 43Q41.4 40.2 32 43.8V55Q41.4 51.6 51 54Z" stroke-width="2.4"/><path d="M17 46.6q4.6-1.2 10 .4M37 47q5.4-1.6 10-.4" stroke-width="1.5"/></svg>';
+
   function cardFooter(p, dive, weekly) {
     const source = p.url ? '<a class="paper-source" ' + sourceAttrs(p.url) + '>' + escapeHtml(linkLabel(p)) + " ↗</a>" : "";
     const authors = escapeHtml(truncate(p.authors, weekly ? 120 : 100));
     let cta = "";
-    if (dive) {
-      const minutes = weekly && readingMinutes(p.deep_reading);
+    if (dive && weekly) {
+      const minutes = readingMinutes(p.deep_reading);
       const time = minutes ? " · " + escapeHtml(minutes) + TR(" 分钟", " min") : "";
-      const cls = weekly ? "chip deep" : "dr-read-link";
-      const label = weekly ? TR("深度解读", "Deep dive") : TR("阅读深度解读", "Read deep dive");
-      cta = '<a class="' + cls + ' dive-cta" href="' + dive + '">📖 ' + label + time + ' →</a>';
+      cta = '<a class="chip deep dive-cta" href="' + dive + '">📖 ' + TR("深度解读", "Deep dive") + time + ' →</a>';
+    } else if (dive) {
+      cta = '<a class="dr-read-link dive-cta" href="' + dive + '" aria-label="' + TR("阅读深度解读", "Read deep dive") + '">' +
+        DAILY_OWL + '<span class="lbl">' + TR("深度解读", "Deep read") + '<span class="ar">→</span></span></a>';
     }
     return '<div class="row-foot"><div class="foot-links"><span>' + authors + '</span>' + source + '</div>' + cta + '</div>';
   }
