@@ -1,6 +1,11 @@
 // Only closed event dimensions and sanitized first-party visit metadata leave the browser.
 (function startAnalytics() {
   "use strict";
+  // The deferred script also runs on stale links while 404 recovery redirects.
+  if (document.body?.classList.contains("nf") || document.querySelector("main.nf-page")) {
+    window.pdTrack = () => {};
+    return;
+  }
   const localTest = ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname) &&
     window.__PD_ANALYTICS_TEST__ === true;
   const excluded = () => /^\/(?:en\/)?(?:monitor|moderation|settings)(?:\/|$)/i.test(location.pathname);

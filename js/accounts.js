@@ -507,13 +507,19 @@
       ["Deep completion rate", percent(data.deep_completion_rate)],
       ["7-day return rate", percent(data.return_rate_7d)]
     ]) element("strong", value, element("div", tr(label), cards));
+    const engaged = block(cards, "pd-engaged", "section");
+    const latest = data.today ?? data.series[data.series.length - 1];
+    for (const [label, value] of [
+      ["Yesterday's engaged DAU", y.engaged_dau],
+      ["Today's engaged DAU (partial)", latest?.engaged_dau]
+    ]) element("strong", value ?? "—", element("div", tr(label), engaged));
+    element("small", tr("Engaged DAU: visitors who interacted, viewed multiple pages, or signed in"), engaged);
     const chart = block(root, "pd-box pd-chart");
     const head = block(chart, "pd-row");
     element("h3", tr("Audience trend"), head);
     const today = element("span", "", head);
     const plot = block(chart, "pd-chart-body");
     function draw(key) {
-      const latest = data.series[data.series.length - 1];
       today.textContent = tr("Today") + " " + key.toUpperCase() + "  " + (latest?.[key] ?? "—");
       trend(plot, data.series, [key], false, tr(key === "dau" ? "Daily active visitors" : "Page views"));
     }
