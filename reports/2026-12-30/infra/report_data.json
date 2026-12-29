@@ -1,0 +1,723 @@
+{
+  "date": "2026-12-30",
+  "track": "infra",
+  "scenario": "今天聚焦分离式大模型服务、KV cache 压缩与长上下文投机解码，并涵盖向量检索量化、跨平台 RL 训练和激活稀疏性。分离式服务与缓存方面，一篇工作在 prefill 路由中最小化排队外部性，另一篇恢复分离式大模型服务中丢失的 KV cache，SpliceServe 则让位置无关 KV cache 在并发推理中见效。KV cache 压缩包含两篇，HAPC 通过历史感知探针校正支持查询无关压缩，KV-Kashin 实现无码本二比特压缩。长上下文投机解码方面，DSparse 面向并行投机解码做长上下文 KV 检索，LEND 关注只需单一读取器的超长上下文投机解码。此外，Venice 构建面向向量检索的通用谱率失真量化框架，Vime v0.4.0 推进跨硬件平台的高性能可靠 RL 训练，另有一篇在 Amazon Ergo 中利用激活稀疏性。",
+  "scenario_status": "done",
+  "stats": {
+    "papers_scored": 195,
+    "papers_selected": 10,
+    "score_min": 3.35,
+    "score_max": 4.5
+  },
+  "papers": [
+    {
+      "id": "arxiv:2612.41966",
+      "title": "Minimizing Queueing Externality for Prefill Routing in Disaggregated LLM Serving",
+      "authors": "Zhenzheng Li, Lianchen Jia, Shaoyuan Huang, Jiazuo Yu, Lian Liu, Yudian Zhang, Peng Du, Wen Hu",
+      "url": "https://arxiv.org/abs/2612.41966",
+      "source": "arxiv",
+      "published": "2026-12-29",
+      "abstract": "In disaggregated LLM serving, prefill routing selects a prefill instance per request, trading cache affinity against load balance to minimize total Time To First Token (TTFT). Existing policies incur high TTFT, primarily from long queueing time. This queueing time arises because every request acts as both a victim and a culprit of queueing delay. Once routed, a request waits behind the backlog left by earlier decisions, while its uncached tokens enlarge that backlog and delay later requests, creating a queueing externality. These policies, however, treat each request only as a victim, ignoring this externality. We present QuadDrift, a parameter-free prefill routing policy that treats each request as a culprit to minimize its modeled queueing externality. Specifically, QuadDrift selects the instance where the sum of squared backlogs increases the least, without predicting future arrivals. We prove that QuadDrift is throughput-optimal under a given cache state. Compared with baselines at their best per-workload settings, QuadDrift reduces P90 TTFT by up to 92.6% on GPU testbeds and serves 1.23x higher load or meets a 2.9x tighter SLO. In production across hundreds of GPUs, QuadDrift reduces P50, P90, and P99 TTFT by 28%, 49%, and 42% relative to the previous router.",
+      "total_score": 4.5,
+      "track_fit": "core",
+      "preference_bonus": 0.1,
+      "adjusted_score": 4.6,
+      "scores": {
+        "business_relevance": 5,
+        "technical_novelty": 4,
+        "practicality": 4,
+        "evidence_quality": 5,
+        "timeliness": 5
+      },
+      "age_ok": true,
+      "rank": 1,
+      "company": [
+        "JD.com",
+        "Dalian University of Technology",
+        "Peking University"
+      ],
+      "summary": "大模型推理把 Prefill 拆开部署后，路由要在复用前缀缓存和避开排队之间权衡，但现有策略权重固定、只管当前请求自己少等，流量一变就容易排长队。京东团队指出，它们==没算当前请求会把后续请求拖慢多少==：一直往热节点送会堆出局部积压，过度分流重算前缀又会推高全局积压。他们提出无需调参的 QuadDrift，每次选==让各实例积压平方和涨得最少的那台==，整体积压高时偏向复用缓存，有低负载节点时更愿意分流。测试集群上，它比调优后的基线把 P90 TTFT 最高降了 92.6%；线上数百张 GPU 集群里，也比旧路由降了 49%。",
+      "key_insight": "",
+      "card_status": "done",
+      "headline_zh": "大模型 Prefill 路由只管当前请求少等会拖慢后来者，京东提出 QuadDrift",
+      "company_logos": [
+        {
+          "name": "JD.com",
+          "logo": "logos/jd.png",
+          "hue": 84
+        },
+        {
+          "name": "Dalian University of Technology",
+          "logo": null,
+          "hue": 239
+        },
+        {
+          "name": "Peking University",
+          "logo": "logos/pku.png",
+          "hue": 125
+        }
+      ]
+    },
+    {
+      "id": "arxiv:2612.45125",
+      "title": "SpliceServe: Making Position-Independent KV Caching Pay Off for Concurrent Reasoning",
+      "authors": "Shuxiao Xie, Shuyang Xie, Dezhi Ran, Wei Yang, Tao Xie",
+      "url": "https://arxiv.org/abs/2612.45125",
+      "source": "arxiv",
+      "published": "2026-12-29",
+      "abstract": "Retrieved documents recur across reasoning requests in changing combinations and orders, so a prefix cache misses most reuse. Under concurrent long reasoning, batching amortizes decoding but not repeated prefill, which often dominates GPU time. Position-independent caching (PIC) reuses each document's key--value (KV) cache anywhere, recomputing selected tokens to repair cross-document attention. Yet tested PIC servers target short-output latency and can stall concurrent decoding for over a second. We present SpliceServe, a PIC serving system that turns saved prefill into higher throughput while keeping decoding responsive. Rather than splitting repairs into token chunks that re-read weights, it slices them into layer groups interleaved with decode steps. Single-GPU replicas share host-memory KV caches so each document is precomputed once per node. From one model--GPU timing profile, its controller weighs repair cost against prefill savings to choose PIC or prefix caching and adapts recomputation to live load. With precomputed caches across five reasoning models (8B--235B) on NVIDIA H20 GPUs, SpliceServe delivers 1.60--3.00$\\times$ the throughput of SGLang's host-memory prefix cache on dense models and 1.19--1.43$\\times$ on mixture-of-experts models. Across 17 model--workload settings, the 90th percentile of each request's longest decode pause remains 0.109--0.223 s, while an existing training-free rule keeps answer quality comparable to full prefill. On three-paper QA, shrinking SGLang's warm-cache prefill chunks toward comparable pauses widens the five-model throughput lead from 1.29--2.58$\\times$ to 1.33--2.83$\\times$.",
+      "total_score": 4.4,
+      "track_fit": "core",
+      "preference_bonus": 0.1,
+      "adjusted_score": 4.5,
+      "scores": {
+        "business_relevance": 5,
+        "technical_novelty": 4,
+        "practicality": 4,
+        "evidence_quality": 4,
+        "timeliness": 5
+      },
+      "age_ok": true,
+      "rank": 2,
+      "company": [
+        "Fudan University",
+        "Beijing Tongming Lake Information Technology Application Innovation Center",
+        "Harbin Institute of Technology",
+        "Peking University",
+        "Renmin University of China"
+      ],
+      "summary": "多文档并发推理时，批处理摊薄了解码，但文档换顺序前缀缓存就失效，重复 Prefill 占大头。现有跨位置 KV Cache 系统一口气做局部重算来补齐跨文档注意力，常把解码卡住一秒以上。SpliceServe ==按层切片修复并穿插进解码==，避免按 token 切块反复读权重和扫缓存。它还让同机单卡共享内存缓存，==只在收益高于修复和额外解码成本时启用==。预编译缓存下，它沿用免训练规则让质量接近全量重算，稠密模型吞吐达 SGLang 前缀缓存 1.60–3.00 倍，MoE 也有提升，P90 最长停顿在 0.223 秒内。",
+      "key_insight": "",
+      "card_status": "done",
+      "headline_zh": "多文档推理复用 KV Cache 易卡解码，SpliceServe 按层切片修复",
+      "company_logos": [
+        {
+          "name": "Fudan University",
+          "logo": "logos/fudan.png",
+          "hue": 168
+        },
+        {
+          "name": "Beijing Tongming Lake Information Technology Application Innovation Center",
+          "logo": null,
+          "hue": 149
+        },
+        {
+          "name": "Harbin Institute of Technology",
+          "logo": "logos/hit.png",
+          "hue": 27
+        },
+        {
+          "name": "Peking University",
+          "logo": "logos/pku.png",
+          "hue": 125
+        },
+        {
+          "name": "Renmin University of China",
+          "logo": "logos/ruc.png",
+          "hue": 16
+        }
+      ]
+    },
+    {
+      "id": "arxiv:2612.42997",
+      "title": "HAPC: History-Aware Probe Correction for Query-Agnostic KV Cache Compression",
+      "authors": "Shesadree Priyadarshani, Jessica Sena, Parisa Rashidi, Andrea Ramirez Salgado",
+      "url": "https://arxiv.org/abs/2612.42997",
+      "source": "arxiv",
+      "published": "2026-12-29",
+      "abstract": "Large language models increasingly answer many questions about the same long document, such as a report, a codebase or a chat history. To do so, they keep an internal memory of the document, the key-value (KV) cache, which grows with the document and can take gigabytes of GPU memory. Compressing this cache once and reusing it for every question saves memory, but it forces a hard choice: what to keep, before any question is known. Current methods make this choice with stand-in objectives, such as how well the model can reconstruct the document, rather than how well it can answer questions about it. We show that this choice is often miscalibrated: KVzip, the strongest such method in our tests, concentrates its memory on a few attention heads that copy text and leaves many others almost empty. We propose HAPC (History-Aware Probe Correction), a simple, training-free fix. Before compressing, the model reads the document with five generic questions, such as \"What is this document mainly about?\", whose attention shows where the model looks when it answers questions. HAPC uses this signal to correct an existing compression method at exactly the same memory. Across five open models (3B-12B parameters) and four benchmarks, HAPC raises KVzip's average accuracy at 20% of the original memory from 80.4% to 89.2%, for about 10% extra one-time compute per document. It raises average accuracy for every model we test, with the largest gains on long documents, where compression is hardest. Our analysis also yields a simple lesson: giving every head a small minimum share fixes much of the budget problem, and the probe questions add most by choosing which parts of the document each head keeps.",
+      "total_score": 4.4,
+      "track_fit": "core",
+      "preference_bonus": 0.1,
+      "adjusted_score": 4.5,
+      "scores": {
+        "business_relevance": 5,
+        "technical_novelty": 4,
+        "practicality": 4,
+        "evidence_quality": 4,
+        "timeliness": 5
+      },
+      "age_ok": true,
+      "rank": 3,
+      "company": [
+        "University of Florida"
+      ],
+      "summary": "对同一篇长文档反复提问时，KVzip 看不到后续问题，只能靠复述原文压缩 KV Cache，结果把大量预算留给少数照抄文本的注意力头，让不少其他头几乎空着。HAPC 无需训练，压缩前用五个通用问题对完整缓存跑前向，不生成回答，==用它们的注意力修正各头预算和 Token 打分==。在五个开源模型和四个基准上，保留 20% 缓存时，它把平均准确率从 80.4% 提到 89.2%，长文档提升最明显，每篇文档只需探测一次。分析还发现，==给每个注意力头留点保底预算==就能修掉大部分分配问题，通用问题更大的作用是帮各头挑出该留的原文。",
+      "key_insight": "",
+      "card_status": "done",
+      "headline_zh": "长文档 KV Cache 压缩看不到后续问题，先跑五个通用问题能修正 KVzip 吗？",
+      "company_logos": [
+        {
+          "name": "University of Florida",
+          "logo": "logos/university-of-florida.png",
+          "hue": 210
+        }
+      ]
+    },
+    {
+      "id": "arxiv:2612.43859",
+      "title": "Venice: Universal Spectral Rate-Distortion Quantization Framework for Vector Search",
+      "authors": "Thomas Vecchiato, Jiří Iša, Rastislav Lenhardt",
+      "url": "https://arxiv.org/abs/2612.43859",
+      "source": "arxiv",
+      "published": "2026-12-29",
+      "abstract": "High-dimensional vector embeddings impose severe memory and latency constraints in large-scale maximum inner product search. Vector quantization has emerged as the standard compression paradigm, where existing state-of-the-art methods perform effectively under classical assumptions of uncorrelated dimensions and isotropic energy distributions. Most real-world embeddings, however, exhibit a different geometry characterized by coordinate cross-correlations and anisotropic spectral decay, which we prove randomized Hadamard transforms redistribute rather than remove. To harness the benefits of non-uniform bit budgets, remove these cross-correlations, and correct inner product distortion, we present Venice, a universal spectral framework that wraps arbitrary base quantizers as plug-and-play black boxes. Grounded in Shannon rate-distortion theory, Venice transforms anisotropic embeddings into decoupled sub-vectors of uniform sensitivity through closed-form spectral decorrelation, water-filling rate allocation, and sensitivity equalization. This establishes the geometry downstream codecs were designed for, while norm restoration corrects the shrinkage of their output. We not only mathematically prove the foundational properties of Venice, but also empirically validate its benefits across five benchmarks, wrapping six codecs of diverse nature. Across 4-, 2-, and 1-bit regimes, Venice consistently improves both training-free and learned codecs on anisotropic spectra, cutting recall loss by up to 93% and rescuing ultra-low-bit quantizers from performance collapse.",
+      "total_score": 4.4,
+      "track_fit": "core",
+      "preference_bonus": 0.1,
+      "adjusted_score": 4.5,
+      "scores": {
+        "business_relevance": 5,
+        "technical_novelty": 4,
+        "practicality": 4,
+        "evidence_quality": 4,
+        "timeliness": 5
+      },
+      "age_ok": true,
+      "rank": 4,
+      "company": [
+        "University of Copenhagen",
+        "Google"
+      ],
+      "summary": "做向量检索时，大家常在量化前做随机旋转，想摊平各维能量再均分 bit，但真实向量信息集中在少数方向，这样反而浪费空间。Google 的 Venice 证明，==全局随机旋转只是把维度相关性打散，并没有消除==，能量偏斜时，量化器默认各维同等重要的前提就不成立。因此它==套在现有量化器外，先理顺向量分布==：按内积权重去相关，把更多 bit 分给主方向，贡献过低的维度不编码，解码后逐条补回模长，避免缩水不一打乱 Top-k 排序。它包裹多种量化器后，在能量偏斜的数据上把召回损失最多降了 93%，压到每维 1 bit 时，高维文本向量的损失仍能降超 60%。",
+      "key_insight": "",
+      "card_status": "done",
+      "headline_zh": "向量检索量化前，随机旋转去不掉维度相关性：Google Venice 先理顺分布再编码",
+      "company_logos": [
+        {
+          "name": "University of Copenhagen",
+          "logo": null,
+          "hue": 4
+        },
+        {
+          "name": "Google",
+          "logo": "logos/google.png",
+          "hue": 114
+        }
+      ]
+    },
+    {
+      "id": "arxiv:2612.44913",
+      "title": "KV-Kashin: Codebook-Free Two-Bit KV-Cache Compression",
+      "authors": "Talgat Daulbaev, Ivan Oseledets",
+      "url": "https://arxiv.org/abs/2612.44913",
+      "source": "arxiv",
+      "published": "2026-12-29",
+      "abstract": "Most two-bit KV-cache key quantizers either choose rotations under a white-noise assumption, which degrades sharply on hard two-bit retrieval, or rely on vector-quantization codebooks that add decode-time table lookups. We introduce KV-Kashin, a decode-lookup-free two-bit key quantizer that represents each key as two sign vectors plus packed scalar gains in fixed randomized-DCT bases (2.125 bits/element at head dimension d=128, extending to 3-4 bits). It combines a query-weighted sign-refinement encoder, which sharply improves over greedy encoding, with a closed-form per-head transform update fitted to the quantizer's measured attention-weighted error. In our packed SGLang server on one H200 GPU, KV-Kashin expands KV capacity by 6.9x over BF16, achieving up to 1.3x end-to-end throughput and over 1.35x (up to 2.26x) steady-state decode speedup on cold max-batch workloads (~1.5x faster decode than NOVA-KV). Paired with two-bit values, it achieves the lowest 32K WikiText-2 perplexity among two-bit methods, leads every transform baseline on 32K RULER-13 by over 7 points, and matches codebook-based NOVA-KV (90.8% vs. 90.1%).",
+      "total_score": 4.1,
+      "track_fit": "core",
+      "preference_bonus": 0.05,
+      "adjusted_score": 4.15,
+      "scores": {
+        "business_relevance": 4,
+        "technical_novelty": 4,
+        "practicality": 4,
+        "evidence_quality": 4,
+        "timeliness": 5
+      },
+      "age_ok": true,
+      "rank": 5,
+      "company": [
+        "AXXX",
+        "Applied AI Institute",
+        "Ligand Pro",
+        "Moscow State University"
+      ],
+      "summary": "长上下文推理把 KV cache 里的 Key 压到两比特省显存时，线性变换加标量量化会拉低检索精度，改用向量量化又得在解码时查码本拖慢速度。KV-Kashin 不用码本，把变换后的 Key 拆成固定随机 DCT 基上的两个符号向量和标量系数，并按 Query 权重微调符号。微调后各方向误差很不均匀，沿用白噪声假设的变换会吃亏，它改为==按实测误差重新校准各头变换==，再在验证集上择优。解码时它==把变换折进 Query，不还原 Key 也不查表==，直接用符号加权求和算出注意力打分。搭配两比特 Value 量化后，它在 Qwen3-8B 的 32K RULER 综合测试拿到 90.8%，追平码本方案 NOVA-KV 并领先各变换基线。单卡 H200 的 SGLang 部署下，KV 容量扩到 BF16 的 6.9 倍，冷启动满批时的稳态解码速度达到 NOVA-KV 的 1.54 倍。",
+      "key_insight": "",
+      "card_status": "done",
+      "headline_zh": "两比特 KV cache 压缩不必查码本，按实测误差校准 Key 变换追平向量量化：KV-Kashin",
+      "company_logos": [
+        {
+          "name": "AXXX",
+          "logo": null,
+          "hue": 220
+        },
+        {
+          "name": "Applied AI Institute",
+          "logo": "logos/applied-ai-institute.png",
+          "hue": 228
+        },
+        {
+          "name": "Ligand Pro",
+          "logo": null,
+          "hue": 105
+        },
+        {
+          "name": "Moscow State University",
+          "logo": "logos/moscow-state-university.png",
+          "hue": 258
+        }
+      ]
+    },
+    {
+      "id": "arxiv:2612.41918",
+      "title": "Who Moved My Decode Memory? Recovering Lost KV Cache in Disaggregated LLM Serving",
+      "authors": "Qize Yang, Siran Liu, Donghua Jiang, Chuwen Zhang, Theo Tang, Guancheng Du, Wei Liu, Kai Liu, Jianchen Zhu, Yang Hu, Shouyi Yin",
+      "url": "https://arxiv.org/abs/2612.41918",
+      "source": "arxiv",
+      "published": "2026-12-29",
+      "abstract": "In prefill-decode disaggregated LLM serving, decode-side KV memory limits batch size and throughput, particularly for agentic workloads. During the prefill-to-decode handoff, this capacity is wasted both before and after allocation. Before allocation, first-in-first-out (FIFO) admission blocks subsequent requests whenever the queue head exceeds available memory, leaving free blocks idle. After allocation, early reservations occupy decode blocks throughout prefill and KV transfer without supporting token generation. Therefore, we present MemStretch, a disaggregated serving system that minimizes non-decoding memory loss across three coordinated handoff decisions. ReadyFirst uses readiness-aware backfilling to prioritize requests ready to decode while protecting skipped requests from repeated bypassing. To reduce pre-decode occupancy, FlexPush defers allocation based on prefill progress while preserving opportunities to overlap KV delivery with computation. Under asymmetric parallelism, RailGather distributes KV traffic across decode-side network interfaces and overlaps RDMA KV transfer with NVLink gathering through bounded relay buffers. We implement MemStretch in vLLM. On production and public traces across four models, MemStretch reduces wasted decode KV capacity by 69% on average relative to vLLM-Push. This reclaimed capacity increases average request throughput by 29.2% and reduces mean TTFT by 30.8%.",
+      "total_score": 4.1,
+      "track_fit": "core",
+      "preference_bonus": 0.05,
+      "adjusted_score": 4.15,
+      "scores": {
+        "business_relevance": 4,
+        "technical_novelty": 4,
+        "practicality": 4,
+        "evidence_quality": 4,
+        "timeliness": 5
+      },
+      "age_ok": true,
+      "rank": 6,
+      "company": [
+        "Tsinghua University",
+        "Tencent"
+      ],
+      "summary": "大模型推理常拆分 Prefill 和 Decode，靠 KV Cache 多跑并发提吞吐，但显存看着很满，==真正生成结果的却远没那么多==。清华和腾讯分析线上编程流量发现，vLLM-Push 有 28.8% 的容量耗在交接等待上。队头大请求放不下会堵住后面请求，提前预留会在排队计算时干等，并行不对称时单网卡会拖慢传输。他们提出 MemStretch，==按请求何时开始生成，踩点分配显存==。堵住时让放得下的请求限量插队，预测快算完、刚好够传输再分配，多卡传单卡时借空闲网卡并行接收再汇聚。实测比该方案平均吞吐高 29.2%，平均 TTFT 降 30.8%。",
+      "key_insight": "",
+      "card_status": "done",
+      "headline_zh": "清华与腾讯：分离式推理近三成 Decode KV 容量耗在交接上，MemStretch 踩点分配追回吞吐",
+      "company_logos": [
+        {
+          "name": "Tsinghua University",
+          "logo": "logos/tsinghua.png",
+          "hue": 199
+        },
+        {
+          "name": "Tencent",
+          "logo": "logos/tencent.png",
+          "hue": 301
+        }
+      ]
+    },
+    {
+      "id": "arxiv:2612.45354",
+      "title": "DSparse: Long-Context KV Retrieval for Parallel Speculative Decoding",
+      "authors": "Jiakun Fan, Min Xiao, Jiahao Liu, Zhichao Liu, Neiwen Ling, Zhihao Jia, Dimitrios S. Nikolopoulos, Zijun Wei",
+      "url": "https://arxiv.org/abs/2612.45354",
+      "source": "arxiv",
+      "published": "2026-12-29",
+      "abstract": "Parallel speculative drafters condition on target hidden states to propose multiple tokens in a single forward pass. As sequences grow longer, caching and attending to the full history of hidden states becomes increasingly expensive. Restricting the drafter to a local window bounds both costs but can exclude earlier passages that recur later in generation. We show that a small subset of target attention heads preferentially attends to positions whose subsequent tokens match the upcoming continuation. This signal is available before drafting begins. Building on this observation, we introduce DSparse, a parallel speculative drafter that augments local hidden-state conditioning with sparse retrieval from the target model's existing key-value (KV) cache. Four attention heads selected offline locate contiguous KV spans. DSparse aligns the rotary positions of the retrieved keys with the upcoming draft slots, allowing each draft layer to attend jointly to its local context and at most 32 retrieved entries per round. Across three target models, DSparse improves greedy mean acceptance length over DFlash 2 by 14.9%-21.2% and single-request decode speedup by 11.5%-19.2%, averaged over six long-context and agentic benchmarks. Our analysis on Qwen3.5-9B shows that accuracy improves most when matching continuations occur exclusively beyond the local window.",
+      "total_score": 4.1,
+      "track_fit": "core",
+      "preference_bonus": 0.05,
+      "adjusted_score": 4.15,
+      "scores": {
+        "business_relevance": 4,
+        "technical_novelty": 4,
+        "practicality": 4,
+        "evidence_quality": 4,
+        "timeliness": 5
+      },
+      "age_ok": true,
+      "rank": 7,
+      "company": [
+        "ByteDance",
+        "Virginia Tech",
+        "CMU"
+      ],
+      "summary": "并行投机解码为了省显存和算力，常把草稿模型限在局部滑窗里，早先段落滑出窗口后它只能盲猜，猜错还会连累整块候选被拒。字节跳动等团队发现，目标模型少数注意力头==会优先关注前文某些位置，后面紧跟着的正是待生成内容==，而且 Query 在起草前已算好。DSparse 据此离线选出四个头，每轮有可用前文时按峰值==从目标模型现成的 KV Cache 召回连续片段==，每层最多读 32 条并对齐位置，再结合滑窗起草。在三款模型、六个长文本和智能体评测中，单请求解码加速比滑窗基线提高 11.5%–19.2%，匹配片段只在滑窗外时收益最大。",
+      "key_insight": "",
+      "card_status": "done",
+      "headline_zh": "长文本投机解码漏掉滑窗外前文，字节跳动 DSparse 靠四个注意力头能找回来吗？",
+      "company_logos": [
+        {
+          "name": "ByteDance",
+          "logo": "logos/bytedance.png",
+          "hue": 118
+        },
+        {
+          "name": "Virginia Tech",
+          "logo": "logos/virginia-tech.png",
+          "hue": 287
+        },
+        {
+          "name": "CMU",
+          "logo": "logos/cmu.png",
+          "hue": 0
+        }
+      ]
+    },
+    {
+      "id": "hf:2612.45079",
+      "title": "LEND: Ultra-Long-Context Speculative Decoding Needs Only One Reader",
+      "authors": "Xiaolin Lin, Jingcun Wang, Kai-Chiang Wu, Bing Li, Grace Li Zhang",
+      "url": "https://arxiv.org/abs/2612.45079",
+      "source": "huggingface",
+      "published": "2026-12-27",
+      "abstract": "In speculative decoding, a small drafter predicts several tokens ahead, and the target model checks them in one pass. On long inputs, attending to the whole input needs long-context training and a growing KV cache, while a sliding window drops the text before it. We find that the target, which has already read the whole input, can read for the drafter with one group of its attention heads: from 4K to 1M tokens, this group attends mostly to the sentence that holds the answer while the target writes it. From this finding, we build LEND (learn near, borrow far), in which draft layers attend to the latest tokens and borrow the far context through frozen copies of these heads, which read the target's KV cache. LEND leaves the training of parallel drafters such as DFlash and DSpark unchanged: trained only with inputs of up to 4K tokens, they handle up to 1M tokens, over 200 times longer, with this one group as their only reader and a KV cache of fixed size. With Qwen3.5-4B, LendSpark (DSpark on LEND) averages 4.91 tokens accepted per step over 20 long-input sets from 32K to 1M tokens, against 1.87 for DSpark and 3.73 with long-context training; at about 1M, it still gets 3.97-4.31, against 1.18-1.62 for DSpark. In SGLang, it decodes 3.1-3.4x as fast as the target alone from 32K to 1M. Our code is available at https://github.com/TUDa-HWAI/LEND.",
+      "scores": {
+        "business_relevance": 4,
+        "technical_novelty": 4,
+        "practicality": 4,
+        "evidence_quality": 4,
+        "timeliness": 5
+      },
+      "track_fit": "core",
+      "preference_bonus": 0.05,
+      "total_score": 4.1,
+      "adjusted_score": 4.15,
+      "age_ok": true,
+      "rank": 8,
+      "company": [],
+      "summary": "长文本里做投机解码时，草稿小模型看全前文得补做长文本训练，KV cache 也会不断涨大，改用滑动窗口又会丢掉早先内容。其实目标模型已读完整个输入，论文发现其中==有一组注意力头在写答案时主要盯着答案所在句子==，刚好能替草稿模型读远处上下文。作者据此提出 LEND，让草稿层只看最近一段输入，再==用这组头的冻结拷贝去读目标模型的 KV cache==。这样不改 DSpark 等并行草稿模型训练，只用 4K 以内输入训练就能靠固定大小缓存处理 1M 长文本。长文本评测中，它把每步平均接受的 token 数从原版 1.87 提到 4.91，高于长文本训练版。",
+      "key_insight": "",
+      "card_status": "done",
+      "source_url": "https://huggingface.co/papers/2612.45079",
+      "headline_zh": "长文本投机解码不必让小模型通读全文，LEND 借目标模型读远文",
+      "company_logos": []
+    },
+    {
+      "id": "web:2026-12-29-vime-v0-4-0",
+      "title": "vime v0.4.0 — High-Performance, Reliable RL Training Across Hardware Platforms",
+      "authors": "vime Contributors, the vLLM Team",
+      "url": "https://vllm.ai/blog/2026-12-29-vime-v0-4-0",
+      "source": "web_search",
+      "published": "2026-12-29",
+      "abstract": "With DSpark, a 2.02× rollout speedup over standard decoding translated into a 1.21× speedup for the full RL training step.",
+      "scores": {
+        "business_relevance": 4,
+        "technical_novelty": 3,
+        "practicality": 4,
+        "evidence_quality": 4,
+        "timeliness": 5
+      },
+      "track_fit": "core",
+      "preference_bonus": 0.16,
+      "total_score": 3.85,
+      "adjusted_score": 4.01,
+      "age_ok": true,
+      "rank": 9,
+      "company": [],
+      "summary": "在训推分离的 RL 训练里，策略每更新一次，全量同步都要把整份权重传给 rollout 引擎，哪怕相邻两步变动的参数往往很少。这套框架在首次全量同步时保存本地权重分片快照，之后每次更新逐位比对上一份快照，==只把变动数值和索引传给推理端原地覆盖==，不用重启引擎。在 Qwen3-30B-A3B 首次同步后的三次更新里，含索引的平均传输量减少 99.33%；两种方式都关闭打包时，平均同步耗时下降 60.2%。校验显示，相同输入下，增量同步后的模型在 token 序列、对应对数概率和结束原因上==与全量权重完全一致==。",
+      "key_insight": "",
+      "card_status": "done",
+      "abstract_source": "article_excerpt",
+      "headline_zh": "RL 训推分离下全量同步权重太耗时，vime v0.4.0 只传变动参数和索引",
+      "company_logos": []
+    },
+    {
+      "id": "web:2026-12-22-ergo-activation-sparsity",
+      "title": "Exploiting Activation Sparsity in Amazon Ergo",
+      "authors": "Roberto L. Castro",
+      "url": "https://vllm.ai/blog/2026-12-22-ergo-activation-sparsity",
+      "source": "web_search",
+      "published": "2026-12-22",
+      "abstract": "On AgentX, our B200 prototype sped up decode by 7–10% per user across 4–32 concurrent coding-agent sessions.",
+      "scores": {
+        "business_relevance": 3,
+        "technical_novelty": 4,
+        "practicality": 3,
+        "evidence_quality": 4,
+        "timeliness": 3
+      },
+      "track_fit": "core",
+      "preference_bonus": 0,
+      "total_score": 3.35,
+      "adjusted_score": 3.35,
+      "age_ok": true,
+      "rank": 10,
+      "company": [
+        "Red Hat"
+      ],
+      "summary": "MoE 模型做 decode 时，GPU 很多时间耗在从显存读权重上，哪怕激活值是零，常规算子仍会把每行权重全读进来。Amazon Ergo 的路由专家用了 ReLU²，下投影层有 84–97% 的输入是精确的零，==不用剪枝微调就能跳过大量权重行==。但权重按 MXFP4 分组缩放，活跃通道散落在各组里，整组跳过几乎省不了读取。作者在 vLLM 里写了稀疏算子，==跨分组只搬活跃的权重行并打包计算==。在 B200 编码 Agent 测试中，中低并发下单用户生成提速 7–10%；并发一高、可跳过的行变少，系统默认切回稠密计算。",
+      "key_insight": "",
+      "card_status": "done",
+      "abstract_source": "article_excerpt",
+      "headline_zh": "Amazon Ergo 的 MoE 激活大多是零，MXFP4 分组量化的权重还能跳过读取吗？",
+      "company_logos": [
+        {
+          "name": "Red Hat",
+          "logo": "logos/red-hat.png",
+          "hue": 78
+        }
+      ]
+    }
+  ],
+  "code_projects": [
+    {
+      "id": "github:feyzilim/FindASO",
+      "title": "FindASO: Self-hosted App Store keyword discovery, rank tracking and app research for macOS and Docker. Includes local MCP support for Claude and Codex.",
+      "authors": "feyzilim",
+      "abstract": "Self-hosted App Store keyword discovery, rank tracking and app research for macOS and Docker. Includes local MCP support for Claude and Codex.",
+      "url": "https://github.com/feyzilim/FindASO",
+      "source": "github",
+      "published": "2026-12-28",
+      "discovered_at": "2026-12-29",
+      "source_type": "code",
+      "source_detail": "github_trending",
+      "track_hints": [],
+      "retrieval_meta": {
+        "full_name": "feyzilim/FindASO",
+        "owner": "feyzilim",
+        "description": "Self-hosted App Store keyword discovery, rank tracking and app research for macOS and Docker. Includes local MCP support for Claude and Codex.",
+        "created_at": "2026-12-28T19:01:27Z",
+        "updated_at": "2026-12-29",
+        "pushed_at": "2026-12-29",
+        "stargazers_count": 39,
+        "language": "Go",
+        "topics": []
+      },
+      "description": "Self-hosted App Store keyword discovery, rank tracking and app research for macOS and Docker. Includes local MCP support for Claude and Codex.",
+      "language": "Go",
+      "stars": 39,
+      "created_at": "2026-12-28"
+    },
+    {
+      "id": "github:NathanFlurry/myaku",
+      "title": "myaku: Research preview: a fork of Blood with an async runtime. Experimental and not maintained.",
+      "authors": "NathanFlurry",
+      "abstract": "Research preview: a fork of Blood with an async runtime. Experimental and not maintained.",
+      "url": "https://github.com/NathanFlurry/myaku",
+      "source": "github",
+      "published": "2026-12-28",
+      "discovered_at": "2026-12-29",
+      "source_type": "code",
+      "source_detail": "github_trending",
+      "track_hints": [],
+      "retrieval_meta": {
+        "full_name": "NathanFlurry/myaku",
+        "owner": "NathanFlurry",
+        "description": "Research preview: a fork of Blood with an async runtime. Experimental and not maintained.",
+        "created_at": "2026-12-28T19:38:45Z",
+        "updated_at": "2026-12-29",
+        "pushed_at": "2026-12-29",
+        "stargazers_count": 37,
+        "language": "C",
+        "topics": []
+      },
+      "description": "Research preview: a fork of Blood with an async runtime. Experimental and not maintained.",
+      "language": "C",
+      "stars": 37,
+      "created_at": "2026-12-28"
+    },
+    {
+      "id": "github:MapStudioProject/CtrLibrary",
+      "title": "CtrLibrary: A library/plugin used by CTR Studio to edit 3DS file formats. This can be used by other projects to edit/render 3DS files ",
+      "authors": "MapStudioProject",
+      "abstract": "A library/plugin used by CTR Studio to edit 3DS file formats. This can be used by other projects to edit/render 3DS files ",
+      "url": "https://github.com/MapStudioProject/CtrLibrary",
+      "source": "github",
+      "published": "2024-02-14",
+      "discovered_at": "2026-12-29",
+      "source_type": "code",
+      "source_detail": "github_trending",
+      "track_hints": [],
+      "retrieval_meta": {
+        "full_name": "MapStudioProject/CtrLibrary",
+        "owner": "MapStudioProject",
+        "description": "A library/plugin used by CTR Studio to edit 3DS file formats. This can be used by other projects to edit/render 3DS files ",
+        "created_at": "2024-02-14T23:05:17Z",
+        "updated_at": "2026-10-10",
+        "pushed_at": "2026-12-29",
+        "stargazers_count": 8,
+        "language": "C#",
+        "topics": []
+      },
+      "description": "A library/plugin used by CTR Studio to edit 3DS file formats. This can be used by other projects to edit/render 3DS files ",
+      "language": "C#",
+      "stars": 8,
+      "created_at": "2024-02-14"
+    },
+    {
+      "id": "hf_model:zai-org/GLM-5.4",
+      "title": "zai-org/GLM-5.4",
+      "authors": "zai-org",
+      "description": "pipeline: text-generation; tags: transformers, safetensors, glm_loop, text-generation, conversational, en, zh, arxiv:2602.15763",
+      "abstract": "pipeline: text-generation; tags: transformers, safetensors, glm_loop, text-generation, conversational, en, zh, arxiv:2602.15763",
+      "url": "https://huggingface.co/zai-org/GLM-5.4",
+      "source": "huggingface",
+      "source_type": "code",
+      "source_detail": "huggingface_model",
+      "stars": 1294,
+      "language": "model",
+      "created_at": "2026-12-01",
+      "updated_at": "2026-12-23",
+      "published": "2026-12-01",
+      "discovered_at": "2026-12-29",
+      "retrieval_meta": {
+        "repo_type": "model",
+        "repo_id": "zai-org/GLM-5.4",
+        "likes": 1294,
+        "downloads": 19682,
+        "pipeline_tag": "text-generation",
+        "tags": [
+          "transformers",
+          "safetensors",
+          "glm_loop",
+          "text-generation",
+          "conversational",
+          "en",
+          "zh",
+          "arxiv:2602.15763",
+          "license:other",
+          "eval-results",
+          "endpoints_compatible",
+          "mxfp8",
+          "region:us"
+        ],
+        "created_at": "2026-12-01T12:44:53.000Z",
+        "last_modified": "2026-12-23T15:32:13.000Z"
+      }
+    },
+    {
+      "id": "hf_model:zai-org/GLM-5.4-BF16",
+      "title": "zai-org/GLM-5.4-BF16",
+      "authors": "zai-org",
+      "description": "pipeline: text-generation; tags: transformers, safetensors, glm_loop, text-generation, conversational, en, zh, arxiv:2602.15763",
+      "abstract": "pipeline: text-generation; tags: transformers, safetensors, glm_loop, text-generation, conversational, en, zh, arxiv:2602.15763",
+      "url": "https://huggingface.co/zai-org/GLM-5.4-BF16",
+      "source": "huggingface",
+      "source_type": "code",
+      "source_detail": "huggingface_model",
+      "stars": 188,
+      "language": "model",
+      "created_at": "2026-12-01",
+      "updated_at": "2026-12-23",
+      "published": "2026-12-01",
+      "discovered_at": "2026-12-29",
+      "retrieval_meta": {
+        "repo_type": "model",
+        "repo_id": "zai-org/GLM-5.4-BF16",
+        "likes": 188,
+        "downloads": 22223,
+        "pipeline_tag": "text-generation",
+        "tags": [
+          "transformers",
+          "safetensors",
+          "glm_loop",
+          "text-generation",
+          "conversational",
+          "en",
+          "zh",
+          "arxiv:2602.15763",
+          "license:other",
+          "endpoints_compatible",
+          "region:us"
+        ],
+        "created_at": "2026-12-01T12:45:26.000Z",
+        "last_modified": "2026-12-23T15:32:49.000Z"
+      }
+    },
+    {
+      "id": "hf_model:zai-org/GLM-5.4-FP8",
+      "title": "zai-org/GLM-5.4-FP8",
+      "authors": "zai-org",
+      "description": "pipeline: text-generation; tags: transformers, safetensors, glm_loop, text-generation, conversational, en, zh, arxiv:2602.15763",
+      "abstract": "pipeline: text-generation; tags: transformers, safetensors, glm_loop, text-generation, conversational, en, zh, arxiv:2602.15763",
+      "url": "https://huggingface.co/zai-org/GLM-5.4-FP8",
+      "source": "huggingface",
+      "source_type": "code",
+      "source_detail": "huggingface_model",
+      "stars": 29,
+      "language": "model",
+      "created_at": "2026-12-01",
+      "updated_at": "2026-12-23",
+      "published": "2026-12-01",
+      "discovered_at": "2026-12-29",
+      "retrieval_meta": {
+        "repo_type": "model",
+        "repo_id": "zai-org/GLM-5.4-FP8",
+        "likes": 29,
+        "downloads": 9982,
+        "pipeline_tag": "text-generation",
+        "tags": [
+          "transformers",
+          "safetensors",
+          "glm_loop",
+          "text-generation",
+          "conversational",
+          "en",
+          "zh",
+          "arxiv:2602.15763",
+          "license:other",
+          "endpoints_compatible",
+          "fp8",
+          "region:us"
+        ],
+        "created_at": "2026-12-01T12:44:34.000Z",
+        "last_modified": "2026-12-23T15:45:48.000Z"
+      }
+    },
+    {
+      "id": "hf_model:TencentARC/JiT-World",
+      "title": "TencentARC/JiT-World",
+      "authors": "TencentARC",
+      "description": "pipeline: image-to-video; tags: image-to-video, arxiv:2612.22951, region:us",
+      "abstract": "pipeline: image-to-video; tags: image-to-video, arxiv:2612.22951, region:us",
+      "url": "https://huggingface.co/TencentARC/JiT-World",
+      "source": "huggingface",
+      "source_type": "code",
+      "source_detail": "huggingface_model",
+      "stars": 8,
+      "language": "model",
+      "created_at": "2026-12-14",
+      "updated_at": "2026-12-24",
+      "published": "2026-12-14",
+      "discovered_at": "2026-12-29",
+      "retrieval_meta": {
+        "repo_type": "model",
+        "repo_id": "TencentARC/JiT-World",
+        "likes": 8,
+        "downloads": 0,
+        "pipeline_tag": "image-to-video",
+        "tags": [
+          "image-to-video",
+          "arxiv:2612.22951",
+          "region:us"
+        ],
+        "created_at": "2026-12-14T10:52:23.000Z",
+        "last_modified": "2026-12-24T11:32:32.000Z"
+      }
+    },
+    {
+      "id": "hf_model:Alibaba-DAMO-Academy/LesionGround-8B",
+      "title": "Alibaba-DAMO-Academy/LesionGround-8B",
+      "authors": "Alibaba-DAMO-Academy",
+      "description": "pipeline: image-text-to-text; tags: transformers, safetensors, qwen3_vl, image-text-to-text, qwen3-vl, medical-imaging, 3d-grounding, lesion-localization",
+      "abstract": "pipeline: image-text-to-text; tags: transformers, safetensors, qwen3_vl, image-text-to-text, qwen3-vl, medical-imaging, 3d-grounding, lesion-localization",
+      "url": "https://huggingface.co/Alibaba-DAMO-Academy/LesionGround-8B",
+      "source": "huggingface",
+      "source_type": "code",
+      "source_detail": "huggingface_model",
+      "stars": 2,
+      "language": "model",
+      "created_at": "2026-12-28",
+      "updated_at": "2026-12-29",
+      "published": "2026-12-28",
+      "discovered_at": "2026-12-29",
+      "retrieval_meta": {
+        "repo_type": "model",
+        "repo_id": "Alibaba-DAMO-Academy/LesionGround-8B",
+        "likes": 2,
+        "downloads": 31,
+        "pipeline_tag": "image-text-to-text",
+        "tags": [
+          "transformers",
+          "safetensors",
+          "qwen3_vl",
+          "image-text-to-text",
+          "qwen3-vl",
+          "medical-imaging",
+          "3d-grounding",
+          "lesion-localization",
+          "conversational",
+          "en",
+          "arxiv:2612.44471",
+          "base_model:Qwen/Qwen3-VL-8B-Instruct",
+          "base_model:finetune:Qwen/Qwen3-VL-8B-Instruct",
+          "endpoints_compatible",
+          "region:us"
+        ],
+        "created_at": "2026-12-28T03:09:53.000Z",
+        "last_modified": "2026-12-29T12:13:40.000Z"
+      }
+    }
+  ],
+  "warnings": [
+    "zh_sources=0"
+  ],
+  "scenario_by": "agy-neon"
+}
