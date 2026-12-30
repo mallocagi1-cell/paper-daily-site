@@ -46,10 +46,6 @@
   const trackLabel = key => trackNames.get(key) || visible(key);
   const profile = $("#pd-profile");
   const menu = $("#pd-menu");
-  const billing = document.createElement("a");
-  billing.href = "/billing/";
-  billing.textContent = en ? "Billing & Credits" : "\u989d\u5ea6\u4e0e\u8d26\u5355";
-  menu.querySelector("#pd-logout").before(billing);
   const form = $("#pd-auth");
   const code = form.elements.code;
   const deep = $("[data-deep-paper]");
@@ -103,12 +99,16 @@
   }
 
   async function request(path, body, method = body ? "POST" : "GET") {
+    const account = user;
     const response = await fetch(api + path, {
       method, credentials: "include", signal: AbortSignal.timeout(12000),
       headers: body ? { "Content-Type": "application/json" } : {},
       body: body ? JSON.stringify(body) : undefined
     });
-    if (response.status === 401 && path !== "/me" && !path.startsWith("/auth/")) openLogin();
+    if (response.status === 401 && user === account) {
+      if (user) showAccount(null);
+      if (path !== "/me" && !path.startsWith("/auth/")) openLogin();
+    }
     if (!response.ok) throw Object.assign(new Error(response.status === 429 ? labels.limit :
       response.status === 400 ? labels.invalid : labels.offline), { status: response.status });
     return response.json();
@@ -216,6 +216,11 @@
     lastRefresh = Date.now();
     try {
       const data = await request("/me");
+      if (user === account && (data.user?.id !== account.id || data.user?.is_admin !== account.is_admin)) {
+        showAccount(null);
+        location.reload();
+        return;
+      }
       if (user === account && version === unreadVersion && data.unread_notifications != null) {
         setUnread(data.unread_notifications);
       }
@@ -232,11 +237,15 @@
     refreshUnread();
   });
   window.addEventListener("focus", refreshUnread);
+  window.addEventListener("pageshow", event => {
+    if (event.persisted && user) {
+      lastRefresh = 0;
+      refreshUnread();
+    }
+  });
 
   const translations = JSON.parse($("#pd-moderation, #pd-settings, #pd-monitor")?.dataset.translation || "{}");
   const tr = english => translations[english] || english;
-  const monitorTitle = labels.monitor;
-  const monitorUrl = en ? "/en/monitor/" : "/monitor/";
   const kinds = {
     organic: tr("Organic"), admin: tr("Admin"), bot: tr("Bot")
   };
@@ -303,11 +312,15 @@
       button.dataset.login = "";
       button.setAttribute("aria-haspopup", "dialog");
     }
-    if (!user || !user.is_admin) return prompt(Boolean(user));
+    const heading = $("#pd-monitor .pd-monitor-heading");
+    heading.querySelector("a")?.remove();
+    if (user?.is_admin !== true) return prompt(Boolean(user));
+    const moderation = $("#pd-admin-link");
+    element("a", moderation.textContent, heading).href = moderation.getAttribute("href");
 
     const panel = block(root, "pd-audience", "section");
     const controls = block(panel, "pd-row pd-controls");
-    element("h2", tr("Audience & DAU"), controls);
+    element("h2", tr("Traffic & Audience"), controls);
     const options = {engaged:"Engaged", organic:"Organic", all:"All", admin:"Admin", bot:"Bot"};
     const range = segments(controls, {"7d":"7d", "30d":"30d", "90d":"90d"}, "30d", reload, "Audience window");
     const filter = segments(controls, options, "organic", reload, "Traffic");
@@ -323,6 +336,7 @@
     const content = block(overview, "pd-results");
     function activate(tab) {
       content.dataset.tab = tab;
+      updateScope();
       for (const button of tabs.children)
         button.setAttribute("aria-pressed", String(button.dataset.tab === tab));
     }
@@ -331,26 +345,33 @@
       button.dataset.tab = id;
       button.onclick = () => activate(id);
     }
+    const tools = block(bar, "pd-scope-tools");
+    const period = segments(tools, {"24h":"24h", "7d":"7d", "30d":"30d"}, "24h", reload, "Time window");
+    const scope = element("small", "", tools);
+    function updateScope() {
+      const siteLabel = { accounts: "Site-wide accounts", health: "Site-wide API" }[content.dataset.tab];
+      scope.textContent = filter.value === "engaged" && siteLabel
+        ? tr(siteLabel) : tr("Traffic") + " · " + tr(options[filter.value]);
+    }
     activate("reading");
-    const period = segments(bar, {"24h":"24h", "7d":"7d", "30d":"30d"}, "24h", reload, "Time window");
-    const scope = element("small", "", bar);
-    element("a", labels.moderation, bar).href = en ? "/en/moderation/" : "/moderation/";
 
     let version = 0;
     async function reload() {
       const current = ++version;
       const traffic = filter.value;
-      scope.textContent = tr("Traffic") + " · " + tr(options[traffic]);
+      updateScope();
       showLoading(audience, "metrics");
       showLoading(content, "metrics");
       try {
-        const [visitors, summary] = await Promise.all([
+        const url = "/admin/monitor/overview?window=" + period.value + "&traffic=";
+        const [visitors, summary, site] = await Promise.all([
           request("/admin/monitor/audience?window=" + range.value + "&traffic=" + traffic),
-          request("/admin/monitor/overview?window=" + period.value + "&traffic=" + traffic)
+          request(url + traffic),
+          traffic === "engaged" ? request(url + "all") : null
         ]);
         if (current !== version || !panel.isConnected) return;
         renderAudience(audience, visitors, traffic);
-        renderOverview(content, summary, traffic);
+        renderOverview(content, site ? { ...site, behavior: summary.behavior } : summary, traffic);
       } catch (error) {
         if (current !== version || !panel.isConnected) return;
         if (error.status === 401 || error.status === 403) return prompt(error.status === 403);
@@ -579,7 +600,8 @@
 
   function renderOverview(root, data, filter) {
     root.replaceChildren();
-    const all = filter === "all";
+    const engaged = filter === "engaged";
+    const all = engaged || filter === "all";
     const selected = key => all || filter === key;
     const rows = list => list.filter(row => selected(row.traffic_class));
     const totals = data.traffic.totals;
@@ -588,7 +610,7 @@
     const latency = tr("Avg / max"), type = tr("Traffic");
     const source = tr("Referrer"), landing = tr("Landing page");
     const name = tr("Reader"), when = tr("Time");
-    const keys = filter === "engaged" ? ["engaged"] : Object.keys(kinds).filter(selected);
+    const keys = Object.keys(kinds).filter(selected);
     const health = block(root, "pd-health");
     const accounts = block(root, "pd-accounts");
     const table = (title, headers, records, parent = accounts, weights) =>
@@ -600,7 +622,9 @@
       root.insertBefore(section, accounts);
       element("h2", tr("Frontend behavior"), section);
       const behavior = data.behavior;
-      const sum = field => keys.reduce((n, key) => n + (behavior.totals[key][field] ?? 0), 0);
+      const behaviorKeys = engaged ? ["engaged"] : keys;
+      const behaviorRows = list => list.filter(row => behaviorKeys.includes(row.traffic_class));
+      const sum = field => behaviorKeys.reduce((n, key) => n + (behavior.totals[key][field] ?? 0), 0);
       const cards = element("div", "", section);
       cards.className = "pd-metrics";
       function metric(title, value, note) {
@@ -608,10 +632,11 @@
         element("strong", value, box);
         if (note) element("small", tr(note), box);
       }
-      const half = sum("deep_scroll_50"), end = sum("deep_scroll_90");
+      const views = sum("deep_views");
       metric("Page views", sum("page_views"));
       metric("Interactions", sum("interactions"), "Excludes page views");
-      metric("Completion rate", half ? (end * 100 / half).toFixed(1) + "%" : "—", "90% divided by 50%");
+      metric("Completion rate", views ? (sum("deep_completions") * 100 / views).toFixed(1) + "%" : "—",
+        "Deep completes ÷ deep views (≥30% & ≥30s)");
       const names = { page_view: "Page views", card_click: "Card clicks", deep_open: "Deep opens",
         deep_complete: "Deep completions", deep_scroll: "Deep read depth", track_switch: "Track switches", date_pick: "Date picks",
         search_submit: "Searches", bookmark_toggle: "Bookmarks", share_click: "Shares", reaction_click: "Reactions" };
@@ -639,25 +664,21 @@
       const tracks = { generative: "Generative", personalization: "Personalization", retrieval: "AI Search",
         infra: "Infrastructure", embodied: "Embodied AI", all: "All tracks" };
       const language = code => tr(code === "zh" ? "Chinese" : "English");
+      const papers = behaviorRows(behavior.top_papers);
       table(tr("Top engaged papers"), [tr("Paper / slug"), tr("Track"), tr("Language"), type,
         tr("Card clicks"), tr("Deep opens"), tr("50% scroll"), tr("90% scroll")],
-        rows(behavior.top_papers).map(r => [r.slug, label(tracks, r.track) || "—", language(r.lang),
+        papers.map(r => [r.slug, label(tracks, r.track) || "—", language(r.lang),
           r.traffic_class, r.card_clicks, r.deep_opens, r.deep_scroll_50, r.deep_scroll_90]), section,
-        rows(behavior.top_papers).map(r => r.total ?? r.card_clicks + r.deep_opens + r.deep_scroll_50 + r.deep_scroll_90));
+        papers.map(r => r.total ?? r.card_clicks + r.deep_opens + r.deep_scroll_50 + r.deep_scroll_90));
       element("small", tr("Paper rankings include whole Shanghai days overlapping the window."), section);
       const detailsPair = block(section, "pd-pair");
       table(tr("Page views by page type"), [tr("Page type"), tr("Language"), type, tr("Count")],
-        rows(behavior.pages).map(r => [label(pages, r.page_type), language(r.lang), r.traffic_class, r.count]), detailsPair);
+        behaviorRows(behavior.pages).map(r => [label(pages, r.page_type), language(r.lang), r.traffic_class, r.count]), detailsPair);
       table(tr("Event breakdown"), [tr("Event"), tr("Detail"), type, tr("Count")],
-        rows(behavior.events).map(r => [label(names, r.event_name), label(details, r.detail) || "—", r.traffic_class, r.count]), detailsPair);
+        behaviorRows(behavior.events).map(r => [label(names, r.event_name), label(details, r.detail) || "—", r.traffic_class, r.count]), detailsPair);
     }
-    if (filter === "engaged") {
-      block(health, "pd-box").textContent = tr("API requests cannot be attributed to individual visitors.");
-      block(accounts, "pd-box").textContent = tr("Accounts and audit records cannot be linked to visitors.");
-      return;
-    }
-    const requestsPanel = block(root, "pd-box pd-requests");
-    root.prepend(requestsPanel, health);
+    const requestsPanel = block(engaged ? health : root, "pd-box pd-requests");
+    if (!engaged) root.prepend(requestsPanel, health);
     const errors = keys.reduce((total, key) => total + (data.alerts?.[key] ?? totals[key]["5xx"]), 0);
     block(health, errors ? "pd-failing" : "pd-healthy").textContent =
       errors ? tr("Server errors") + " · " + errors : tr("No server errors");
@@ -729,22 +750,15 @@
 
   let feedVersion = 0;
   function moderationPanel() {
-    $("#pd-admin-link")?.remove();
-    $("#pd-monitor-link")?.remove();
     $("#pd-console .pd-mod-bar a")?.remove();
     const allowed = user?.is_admin === true;
-    if (allowed && labels.moderation) {
-      const a = document.createElement("a");
-      a.id = "pd-admin-link";
-      a.textContent = labels.moderation;
-      a.href = en ? "/en/moderation/" : "/moderation/";
-      const monitor = document.createElement("a");
-      monitor.id = "pd-monitor-link";
-      monitor.textContent = monitorTitle;
-      monitor.href = monitorUrl;
-      $("#pd-logout").before(a, monitor);
+    const items = $("#pd-admin-items");
+    items.replaceChildren();
+    if (allowed) {
+      items.append($("#pd-admin-menu").content.cloneNode(true));
       const bar = $("#pd-console .pd-mod-bar");
-      if (bar) element("a", monitorTitle, bar).href = monitorUrl;
+      const monitor = $("#pd-monitor-link");
+      if (bar) element("a", monitor.textContent, bar).href = monitor.getAttribute("href");
     }
     const panel = $("#pd-console");
     if (!panel) return;

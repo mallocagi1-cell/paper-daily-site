@@ -1,28 +1,24 @@
-(() => {
-  "use strict";
+// Bundled only into the two private shells. No public session hint or event collector.
+function privateAccount(api, zhTitle, enTitle) {
   const $ = selector => document.querySelector(selector);
-  const base = (window.PD_API || document.currentScript?.dataset.api || "https://api.paper-daily.com/v1").replace(/\/$/, "");
-  const api = base.endsWith("/v1") ? base : base + "/v1";
-  const request = (path, options) => fetch(api + "/qa/" + path, { credentials: "include", cache: "no-store", ...options });
-  const notice = $("#notice"), account = $("#account"), identity = $("#identity");
-  const form = $("#promo form"), input = form.elements.code, submit = form.querySelector("button");
+  const notice = $("#notice");
   let lang = new URLSearchParams(location.search).get("lang");
   try { lang ||= localStorage.getItem("pd-lang"); } catch { /* Storage may be disabled. */ }
-  const en = lang === "en";
+  const en = lang === "en" || (!lang && document.referrer.startsWith(location.origin + "/en/"));
   const tr = (zh, english) => en ? english : zh;
   document.documentElement.lang = tr("zh-CN", "en");
-  $("h1").textContent = tr("额度与账单", "Billing & Credits");
-  document.title = $("h1").textContent + " · Paper Daily";
+  $("main h1").textContent = tr(zhTitle, enTitle);
+  document.title = $("main h1").textContent + " · Paper Daily";
   if (en) {
     document.body.classList.add("lang-en");
-    const template = $("#billing-en").content;
+    const template = $("#private-en").content;
     $(".navwrap").replaceWith(template.querySelector(".navwrap"));
     $(".mobile-nav").replaceWith(template.querySelector(".mobile-nav"));
     $(".site-foot").replaceWith(template.querySelector(".site-foot"));
   }
-  $("#billing-en").remove();
+  $("#private-en").remove();
   const profile = $("#pd-profile"), menu = $("#pd-menu"), login = $(".pd-account [data-login]");
-  const loginURL = api + "/auth/google/start?" + new URLSearchParams({ origin: location.origin, next: "/billing/" });
+  const loginURL = api + "/auth/google/start?" + new URLSearchParams({ origin: location.origin, next: location.pathname });
   login.removeAttribute("aria-haspopup");
   login.onclick = () => location.assign(loginURL);
   function showMenu(open) {
@@ -39,12 +35,63 @@
       const response = await fetch(api + "/auth/logout", { method: "POST", credentials: "include",
         headers: { "Content-Type": "application/json" }, body: "{}" });
       if (!response.ok && response.status !== 401) throw new Error();
+      display(null);
       location.reload();
     } catch {
       showMenu(false);
       notice.textContent = tr("退出失败，请重试。", "Sign out failed. Please retry.");
     }
   };
+
+  let session;
+  function display(user, admin = false) {
+    session = { id: user?.id, admin };
+    showMenu(false);
+    const items = $("#pd-admin-items");
+    items.replaceChildren();
+    if (user && admin === true) items.append($("#pd-admin-menu").content.cloneNode(true));
+    const name = user?.display_name || user?.name || user?.email || user?.id || "";
+    $("#pd-profile span").textContent = $("#pd-identity strong").textContent = name;
+    $("#pd-profile b").textContent = $("#pd-identity b").textContent = Array.from(name)[0] || "";
+    $("#pd-identity small").textContent = user?.email || "";
+    profile.setAttribute("aria-label", name);
+    login.hidden = !!user;
+    profile.hidden = !user;
+    document.body.classList.add("session-ready");
+  }
+  // A different tab can change accounts while a private form is open.
+  window.addEventListener("focus", async () => {
+    const current = session;
+    if (!current) return;
+    try {
+      const response = await fetch(api + "/me", { credentials: "include", cache: "no-store" });
+      if (!response.ok && response.status !== 401) return;
+      const user = response.ok ? (await response.json()).user : null;
+      if (session === current &&
+          (user?.id !== current.id || (user?.is_admin === true) !== current.admin)) {
+        display(null);
+        location.reload();
+      }
+    } catch { /* Retry on the next focus. */ }
+  });
+  window.addEventListener("pageshow", event => {
+    if (event.persisted) {
+      display(null);
+      location.reload();
+    }
+  });
+  return { display, loginURL, tr, en };
+}
+
+(() => {
+  "use strict";
+  const $ = selector => document.querySelector(selector);
+  const base = (window.PD_API || document.currentScript?.dataset.api || "https://api.paper-daily.com/v1").replace(/\/$/, "");
+  const api = base.endsWith("/v1") ? base : base + "/v1";
+  const request = (path, options) => fetch(api + "/qa/" + path, { credentials: "include", cache: "no-store", ...options });
+  const notice = $("#notice"), account = $("#account"), identity = $("#identity");
+  const form = $("#promo form"), input = form.elements.code, submit = form.querySelector("button");
+  const { display, loginURL, tr, en } = privateAccount(api, "额度与账单", "Billing & Credits");
   $("#promo h2").textContent = tr("兑换积分或 Pro", "Redeem credits or Pro");
   input.placeholder = tr("输入兑换码", "Enter code");
   input.setAttribute("aria-label", input.placeholder);
@@ -110,19 +157,14 @@
         return [time(r.created_at), paper, r.model, modes[r.thinking_mode],
           r.prompt_tokens + " / " + r.output_tokens, charges[r.charge_type], statuses[r.status] || r.status];
       }));
-    identity.textContent = $("#pd-profile span").textContent = $("#pd-identity strong").textContent = name;
-    $("#pd-profile b").textContent = $("#pd-identity b").textContent = Array.from(name)[0];
-    $("#pd-identity small").textContent = data.user.email || "";
-    login.hidden = true;
-    profile.hidden = account.hidden = false;
-    document.body.classList.add("session-ready");
+    identity.textContent = name;
+    display(data.user, data.tier === "admin");
+    account.hidden = false;
   }
 
   function signIn() {
-    showMenu(false);
-    profile.hidden = account.hidden = true;
-    login.hidden = false;
-    document.body.classList.add("session-ready");
+    display(null);
+    account.hidden = true;
     input.value = "";
     const link = el("a", tr("登录", "Sign in"));
     link.href = loginURL;
@@ -166,16 +208,6 @@
       submit.disabled = input.disabled = false;
     }
   };
-  window.addEventListener("pageshow", event => {
-    if (event.persisted) {
-      document.body.classList.remove("session-ready");
-      showMenu(false);
-      account.hidden = true;
-      input.value = "";
-      identity.replaceChildren();
-      refresh();
-    }
-  });
   refresh();
 })();
 
