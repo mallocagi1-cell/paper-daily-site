@@ -296,7 +296,7 @@
         }
         if (window.katex?.render) return resolve();
         const script = document.createElement("script");
-        script.src = "/vendor/katex/katex.min.js";
+        script.src = "/vendor/katex/katex.min.js?v=e8d8855059";
         script.onload = resolve;
         script.onerror = reject;
         document.head.append(script);
