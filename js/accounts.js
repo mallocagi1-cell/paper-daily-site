@@ -46,6 +46,10 @@
   const trackLabel = key => trackNames.get(key) || visible(key);
   const profile = $("#pd-profile");
   const menu = $("#pd-menu");
+  const billing = document.createElement("a");
+  billing.href = "/billing/";
+  billing.textContent = en ? "Billing & Credits" : "额度与账单";
+  menu.querySelector("#pd-logout").before(billing);
   const form = $("#pd-auth");
   const code = form.elements.code;
   const deep = $("[data-deep-paper]");
@@ -53,6 +57,7 @@
   const byPage = new Map();
   const reactionLabels = library ? JSON.parse($(".pd-tabs").dataset.labels) : {};
   let user = null, lane = "all", signingOut = false;
+  window.PDAccounts = { api, get userId() { return user?.id; } };
   let index = new Map();
   let loadingLibrary = !!library;
   let requestedLane = false;
@@ -897,6 +902,7 @@
 
   function showAccount(account) {
     user = account;
+    if (!user) document.dispatchEvent(new CustomEvent("pd-account"));
     moderationPanel();
     monitorPanel();
     scheduleUnread();

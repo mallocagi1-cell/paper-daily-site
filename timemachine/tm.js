@@ -519,7 +519,7 @@
   // The dive's own content stylesheets (KaTeX, Hoot 图解, ...) must be on this page, or figures fall back to UA styles
   // (black SVG fills, bare links). Everything the dive links except what this page already has / the widgets stripped
   // above (READER_SKIP in timemachine_check.py, keep in sync). Resolves once all are loaded, so nothing paints unstyled.
-  var SKIP = ["css/pages.css", "fonts.googleapis.com", "selshare/", "share/", "rx/"];
+  var SKIP = ["css/pages.css", "fonts.googleapis.com", "selshare/", "qa/", "share/", "rx/"];
   function adopt(doc, abs) {
     var have = {}, waits = [];
     [].forEach.call(document.querySelectorAll('link[rel~="stylesheet"]'), function (l) { have[new URL(l.href, location.href).pathname] = l; });

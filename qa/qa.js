@@ -1,0 +1,557 @@
+(() => {
+  "use strict";
+  const article = document.getElementById("article");
+  const share = window.PDSelShare;
+  if (!article || !share) return;
+  const { title, lang, url } = JSON.parse(document.getElementById("pd-share-data").textContent);
+  const slug = new URL(url).pathname.split("/").filter(Boolean).pop();
+  const tr = (zh, en) => lang === "en" ? en : zh;
+  const ask = tr("问夜读鸮", "Ask Hoot");
+  const mobile = matchMedia("(max-width: 768px)");
+  const base = (window.__PD_QA_API_BASE__ || window.PD_API || document.currentScript?.dataset.api || window.PDAccounts?.api ||
+    document.getElementById("pd-google")?.href.split("/auth/")[0] || "/v1").replace(/\/$/, "");
+  const api = base + (base.endsWith("/v1") ? "/qa" : "/v1/qa");
+  const request = (path, options) => fetch(api + path, { credentials: "include", ...options });
+  const failure = tr("暂时无法完成，请重试。", "Couldn’t finish. Please try again.");
+  let owner, quota, active, pending, previousFocus;
+  let threads = [], mode = "paper", busy = false, loadFailed = false, loading = false;
+  const highlights = new Map();
+
+  function node(tag, cls, text) {
+    const el = document.createElement(tag);
+    if (cls) el.className = "pd-qa-" + cls;
+    if (text) el.textContent = text;
+    return el;
+  }
+  function button(cls, label, action) {
+    const el = node("button", cls, label);
+    el.type = "button";
+    el.onclick = action;
+    return el;
+  }
+  function owl() {
+    const img = node("img");
+    img.src = "/mascot/hoot-companion.svg?v=380e7303a3";
+    img.setAttribute("data-no-lightbox", "");
+    img.alt = "";
+    return img;
+  }
+  const entry = button("entry", "", () => open(active));
+  const count = node("span", "count");
+  entry.setAttribute("aria-label", ask);
+  entry.append(owl(), node("span", "label", ask), count);
+  const shade = node("div", "shade");
+  const drawer = node("section", "drawer");
+  drawer.setAttribute("role", "dialog");
+  drawer.setAttribute("aria-label", ask);
+  const header = node("div", "head");
+  const closeBtn = button("close", "×", close);
+  closeBtn.setAttribute("aria-label", tr("关闭", "Close"));
+  header.append(owl(), node("strong", "", ask), closeBtn);
+  const tabs = node("div", "tabs");
+  const labels = { highlight: tr("划词批注", "Highlights"), paper: tr("整篇问答", "Paper Q&A") };
+  for (const kind in labels) {
+    const tab = button("tab", "", () => {
+      if (busy) return;
+      mode = kind;
+      active = null;
+      render();
+    });
+    tab.dataset.kind = kind;
+    tabs.append(tab);
+  }
+  const body = node("div", "body"), status = node("div", "status");
+  status.setAttribute("role", "status");
+  const form = node("form", "form"), input = node("textarea"), send = node("button", "send", tr("发送", "Send"));
+  input.maxLength = 1000;
+  input.rows = 2;
+  input.placeholder = tr("想问这篇论文什么？", "Ask about this paper…");
+  input.setAttribute("aria-label", input.placeholder);
+  const billing = node("a", "billing", tr("额度与账单 →", "Billing & Credits →"));
+  billing.href = "/billing/";
+  const footer = node("div", "footer");
+  footer.append(status, billing);
+  const controls = node("div", "controls"), thinking = node("div", "thinking");
+  thinking.setAttribute("role", "group");
+  thinking.title = tr("思考强度", "Thinking mode");
+  thinking.setAttribute("aria-label", thinking.title);
+  const modes = ["low", "mid", "high"];
+  let thinkingMode = "mid";
+  try {
+    const saved = localStorage.getItem("pd_qa_thinking_mode");
+    if (modes.includes(saved)) thinkingMode = saved;
+  } catch { /* Storage may be disabled. */ }
+  modes.forEach((value, index) => {
+    const choice = button("level", tr(["低", "中", "高"][index], ["Low", "Mid", "High"][index]), () => {
+      thinkingMode = value;
+      for (const item of thinking.children) item.setAttribute("aria-pressed", String(item === choice));
+      try { localStorage.setItem("pd_qa_thinking_mode", value); } catch { /* In-page only. */ }
+    });
+    choice.value = value;
+    choice.setAttribute("aria-pressed", String(value === thinkingMode));
+    thinking.append(choice);
+  });
+  const upgrade = tr("旗舰模型仅限 Pro 会员使用。", "Upgrade to Pro to use flagship models.");
+  let selectedModel;
+  const modelSelect = node("select", "model");
+  modelSelect.setAttribute("aria-label", tr("选择问答模型", "Select Q&A model"));
+  const modelLabels = new Map();
+  const unavailable = tr("问答模型暂不可用", "No models available");
+  modelSelect.add(new Option(tr("正在加载模型…", "Loading models…"), ""));
+  function setModels(models, defaultModel) {
+    modelLabels.clear();
+    modelSelect.replaceChildren();
+    for (const { id, label, tier_required } of models) {
+      modelLabels.set(id, label);
+      const option = new Option(label, id);
+      if (tier_required === "pro") {
+        option.dataset.pro = "true";
+        option.append(" ", node("span", "pro", "Pro"));
+      }
+      modelSelect.add(option);
+    }
+    if (!models.length) return modelSelect.add(new Option(unavailable, ""));
+    let saved;
+    try { saved = localStorage.getItem("pd_qa_model"); } catch { /* Storage may be disabled. */ }
+    const preferred = models.find(m => m.id === saved && (m.tier_required !== "pro" || quota.effective_tier !== "free"));
+    selectedModel = preferred?.id || defaultModel || models[0].id;
+    modelSelect.value = selectedModel;
+  }
+  modelSelect.onchange = () => {
+    if (modelSelect.selectedOptions[0].dataset.pro && quota.effective_tier === "free") {
+      modelSelect.value = selectedModel;
+      status.textContent = upgrade;
+      return;
+    }
+    status.textContent = "";
+    selectedModel = modelSelect.value;
+    try { localStorage.setItem("pd_qa_model", selectedModel); } catch { /* Keep the in-page choice. */ }
+  };
+  controls.append(modelSelect, thinking);
+  form.append(controls, input, send);
+  drawer.append(header, tabs, body, form, footer);
+  drawer.hidden = shade.hidden = true;
+  shade.onclick = close;
+  document.body.append(entry, shade, drawer);
+
+  function open(thread) {
+    if (drawer.hidden) previousFocus = document.activeElement;
+    active = thread;
+    if (thread) mode = thread.kind;
+    drawer.hidden = shade.hidden = false;
+    drawer.setAttribute("aria-modal", String(mobile.matches));
+    document.body.classList.add("pd-qa-open");
+    render();
+    (form.hidden || mobile.matches ? closeBtn : input).focus({ preventScroll: true });
+  }
+  function close() {
+    drawer.hidden = shade.hidden = true;
+    document.body.classList.remove("pd-qa-open");
+    entry.setAttribute("aria-expanded", "false");
+    syncMarks();
+    positionPills();
+    (previousFocus?.isConnected && previousFocus !== document.body ? previousFocus : entry).focus({ preventScroll: true });
+  }
+  document.addEventListener("keydown", e => {
+    if (drawer.hidden || e.defaultPrevented || document.querySelector("dialog[open]")) return;
+    if (e.target === modelSelect && CSS.supports("selector(:open)") && modelSelect.matches(":open")) return;
+    if (e.key === "Escape") { e.preventDefault(); close(); }
+    if (mobile.matches && e.key === "Tab") {
+      const items = [...drawer.querySelectorAll("button,textarea,input,select,a[href]")].filter(b => !b.disabled && b.offsetWidth);
+      const first = items[0], last = items[items.length - 1];
+      if (e.shiftKey && document.activeElement === first || !e.shiftKey && document.activeElement === last) {
+        e.preventDefault();
+        (e.shiftKey ? last : first).focus();
+      }
+    }
+  });
+  window.addEventListener("pd:qa:ask-selection", ({ detail }) => {
+    if (busy) return open(active);
+    const existing = threads.find(t => t.anchor && t.anchor === detail.anchor);
+    open(existing || { kind: detail.anchor ? "highlight" : "paper", anchor: detail.anchor || null,
+      quote_text: detail.text, section_title: detail.sectionTitle, messages: [] });
+  });
+
+  // Wrap text fragments separately so links, emphasis and cross-paragraph selections retain their DOM.
+  function markThread(thread) {
+    const range = share.resolveAnchor(thread.anchor);
+    if (!range) return;
+    const walker = share.walker(article), pieces = [];
+    let text;
+    while ((text = walker.nextNode())) {
+      if (!range.intersectsNode(text)) continue;
+      const start = text === range.startContainer ? range.startOffset : 0;
+      const end = text === range.endContainer ? range.endOffset : text.length;
+      if (end > start && text.data.slice(start, end).trim()) pieces.push({ text, start, end });
+      if (text === range.endContainer) break;
+    }
+    if (!pieces.length) return;
+    const marks = pieces.map(({ text, start, end }) => {
+      if (end < text.length) text.splitText(end);
+      const part = start ? text.splitText(start) : text;
+      const mark = node("mark", "hl");
+      mark.dataset.threadId = thread.id;
+      part.before(mark);
+      mark.append(part);
+      return mark;
+    });
+    const block = marks[0].closest("p,li,blockquote,h2,h3,h4,dd,dt") || marks[0];
+    const pill = button("pill", "", e => {
+      e.preventDefault();
+      if (!busy) open(thread);
+    });
+    pill.dataset.threadId = thread.id;
+    pill.dataset.turns = thread.messages.filter(m => m.role === "user").length;
+    pill.setAttribute("aria-label", labels.highlight + " " + pill.dataset.turns);
+    // Keep counts in CSS so neither article context nor saved text offsets include them.
+    if (mobile.matches) marks[marks.length - 1].after(pill);
+    else document.body.append(pill);
+    highlights.set(thread.id, { marks, block, pill });
+  }
+  article.addEventListener("click", e => {
+    const mark = e.target.closest(".pd-qa-hl");
+    if (!mark || e.target.closest(".pd-qa-pill") || !getSelection().isCollapsed) return;
+    e.preventDefault();
+    if (!busy) open(threads.find(t => t.id === mark.dataset.threadId));
+  });
+  function syncMarks() {
+    article.querySelectorAll(".pd-qa-block").forEach(el => el.classList.remove("pd-qa-block"));
+    for (const [id, { marks, block }] of highlights) {
+      const selected = !drawer.hidden && id === active?.id;
+      marks.forEach(m => m.classList.toggle("selected", selected));
+      if (selected) block.classList.add("pd-qa-block");
+    }
+  }
+  function positionPills() {
+    if (mobile.matches || !drawer.hidden) return;
+    const edge = article.getBoundingClientRect().right;
+    let bottom = 0;
+    const rows = [...highlights.values()].filter(({ block, pill }) => {
+      pill.hidden = !block.getClientRects().length;
+      return !pill.hidden;
+    }).sort((a,b) => a.block.getBoundingClientRect().top - b.block.getBoundingClientRect().top);
+    for (const { block, pill } of rows) {
+      const y = Math.max(bottom, block.getBoundingClientRect().top + scrollY);
+      pill.style.top = y + "px";
+      pill.style.left = Math.min(edge + 4, document.documentElement.clientWidth - 40) + "px";
+      bottom = y + 36;
+    }
+  }
+  function rebuildMarks() {
+    for (const { marks, pill } of highlights.values()) {
+      pill.remove();
+      for (const mark of marks) mark.replaceWith(...mark.childNodes);
+    }
+    highlights.clear();
+    for (const t of threads) if (t.kind === "highlight") markThread(t);
+    syncMarks();
+    positionPills();
+  }
+  const observer = new ResizeObserver(positionPills);
+  observer.observe(document.body);
+  observer.observe(article);
+  mobile.addEventListener("change", () => {
+    drawer.setAttribute("aria-modal", String(mobile.matches));
+    for (const { marks, pill } of highlights.values()) {
+      pill.hidden = false;
+      if (mobile.matches) marks[marks.length - 1].after(pill);
+      else document.body.append(pill);
+    }
+    positionPills();
+  });
+  window.addEventListener("resize", positionPills);
+  function locate() {
+    const match = highlights.get(active?.id);
+    if (!match) return;
+    if (mobile.matches) close();
+    const mark = match.marks[0];
+    for (let p = mark.closest("details"); p; p = p.parentElement.closest("details")) p.open = true;
+    mark.scrollIntoView({ block: "center", behavior: "smooth" });
+    mark.animate([{ background: "#f6c072" }, { background: "rgba(217,100,58,.18)" }], 1300);
+  }
+
+  // Only text nodes and trusted elements enter the document, including during partial streams.
+  function inline(root, text) {
+    const tokens = /(\$\$[\s\S]+?\$\$|\$[^$\n]+?\$|\\\([\s\S]+?\\\)|\\\[[\s\S]+?\\\]|\*\*[^*]+\*\*|`[^`]+`|原文依据|工程视角|Paper basis|Engineering view)/g;
+    for (const [i, token] of text.split(tokens).entries()) {
+      if (!(i % 2)) { root.append(token); continue; }
+      if (token.startsWith("`")) root.append(node("code", "", token.slice(1,-1)));
+      else if (token.startsWith("*")) {
+        const bold = node("strong");
+        inline(bold, token.slice(2,-2));
+        root.append(bold);
+      } else if (/^[原工PE]/.test(token)) {
+        root.append(node("span", /^(原|P)/.test(token) ? "basis" : "view", token));
+      } else {
+        const displayMode = token.startsWith("$$") || token.startsWith("\\[");
+        const n = token.startsWith("$") && !displayMode ? 1 : 2;
+        const math = token.slice(n,-n), el = node("span", "math", math);
+        try { window.katex?.render(math, el, { displayMode, throwOnError: false, trust: false, maxSize: 10 }); }
+        catch { el.textContent = math; }
+        root.append(el);
+      }
+    }
+  }
+  function markdown(root, text) {
+    root.replaceChildren();
+    let list;
+    const lines = text.replace(/\$\$[\s\S]*?\$\$|\\\[[\s\S]*?\\\]/g, s => s.replace(/\n/g, " "));
+    for (const line of lines.split("\n")) {
+      const item = /^\s*([-*+]|\d+\.)\s+/.exec(line);
+      if (!item) list = null;
+      if (!line.trim()) continue;
+      if (item && !list) {
+        list = node(/\d/.test(item[1]) ? "ol" : "ul");
+        root.append(list);
+      }
+      const part = node(item ? "li" : "p");
+      inline(part, line.slice(item?.[0].length || 0).replace(/^#{1,6}\s+/, ""));
+      (list || root).append(part);
+    }
+  }
+  function answer(content, model) {
+    const block = node("div", "answer");
+    markdown(block, content);
+    const byline = node("small", "byline", tr("夜读鸮 · AI 伴读", "Hoot · AI reading companion"));
+    if (model) byline.append(node("span", "model-tag", modelLabels.get(model) || model));
+    body.append(byline, block);
+    if (content) {
+      const copy = button("copy", tr("复制", "Copy"), async () => {
+        try {
+          await navigator.clipboard.writeText(content);
+          copy.textContent = tr("已复制", "Copied");
+        } catch { status.textContent = tr("请手动复制", "Please copy manually"); }
+      });
+      body.append(copy);
+    }
+    return block;
+  }
+  function starters() {
+    const headings = share.getBlocks().filter(b => b.matches("h2,h3")).map(b => b.textContent.trim().slice(0,48));
+    const topic = headings[0] || title.slice(0,48), method = headings[1] || topic;
+    const prompts = [
+      tr(`《${title.slice(0,52)}》解决了什么问题？`, `What problem does “${title.slice(0,52)}” address?`),
+      tr(`「${topic}」有哪些原文依据？`, `What evidence supports “${topic}”?`),
+      tr(`如何在工程中验证「${method}」？`, `How would you test “${method}” in production?`)
+    ];
+    body.append(node("p", "", tr("我是夜读鸮。我们可以从这篇论文的一个问题开始。",
+      "I’m Hoot. Let’s explore a question about this paper.")));
+    for (const prompt of prompts) body.append(button("row", prompt, () => {
+      input.value = prompt;
+      input.focus();
+    }));
+  }
+  function render() {
+    status.textContent = "";
+    count.textContent = threads.length || "";
+    entry.setAttribute("aria-expanded", String(!drawer.hidden));
+    syncMarks();
+    body.replaceChildren();
+    for (const tab of tabs.children) {
+      const kind = tab.dataset.kind;
+      tab.textContent = labels[kind] + " " + threads.filter(t => t.kind === kind).length;
+      tab.setAttribute("aria-pressed", String(mode === kind));
+      tab.disabled = busy;
+    }
+    billing.hidden = !owner;
+    for (const item of thinking.children) item.disabled = busy || loading;
+    form.hidden = !owner || loadFailed || (mode === "highlight" && !active);
+    input.readOnly = busy;
+    modelSelect.disabled = send.disabled = busy || loading || !modelSelect.value;
+    if (active?.quote_text) body.append(node("blockquote", "", active.quote_text));
+    if (!owner) {
+      body.append(node("p", "", tr("登录后可以提问，随时回来看批注。", "Sign in to ask questions and revisit your highlights.")),
+        button("login", tr("登录", "Sign in"), () => {
+          close();
+          document.dispatchEvent(new CustomEvent("pd-login-request"));
+        }));
+    } else if (loading) {
+      body.append(node("small", "", tr("正在读取问答…", "Loading conversations…")));
+    } else if (loadFailed) {
+      body.append(node("p", "", failure), button("row", tr("重试", "Retry"), () => load(owner)));
+    } else if (active) {
+      const actions = node("div", "actions");
+      if (highlights.has(active.id)) actions.append(button("locate", tr("定位原文 ↗", "Locate ↗"), locate));
+      if (active.id && !busy) actions.append(button("delete", tr("删除", "Delete"), remove));
+      body.append(actions);
+      for (const m of active.messages) {
+        if (m.role === "user") body.append(node("strong", "", m.content));
+        else answer(m.content, m.model);
+      }
+      if (pending) {
+        body.append(node("strong", "", pending.question));
+        pending.target = answer(pending.content, pending.model);
+      }
+      if (active.messages.length || pending) body.append(node("small", "", tr("回答由 AI 生成，请对照原文", "AI-generated answer. Check against the paper.")));
+      if (active.id && !busy) body.append(button("row", labels[mode] + " ↑", () => { active = null; render(); }));
+    } else {
+      const saved = threads.filter(t => t.kind === mode);
+      if (!saved.length && mode === "paper") starters();
+      if (!saved.length && mode === "highlight") body.append(node("p", "", tr("选中正文，点击夜读鸮提问。", "Select a passage and tap Hoot to ask.")));
+      for (const t of saved) body.append(button("row", (t.quote_text || t.messages[0]?.content || title).slice(0,120), () => open(t)));
+    }
+    body.scrollTop = pending ? body.scrollHeight : 0;
+  }
+
+  let revision = 0;
+  async function load(id) {
+    const version = ++revision;
+    if (owner && owner !== id) {
+      active = pending = quota = null;
+      input.value = "";
+      mode = "paper";
+      busy = false;
+      threads = [];
+      rebuildMarks();
+    }
+    owner = id;
+    loading = !!owner;
+    loadFailed = false;
+    if (!owner) return render();
+    render();
+    try {
+      const response = await request("/threads?" + new URLSearchParams({ slug, lang }));
+      if (version !== revision) return;
+      if (response.status === 401) return load(null);
+      if (!response.ok) throw new Error();
+      const data = await response.json();
+      if (version !== revision) return;
+      threads = data.threads;
+      quota = data.quota;
+      setModels(data.models || [], data.default_model);
+      if (active?.id) active = threads.find(t => t.id === active.id);
+      else if (active?.anchor) active = threads.find(t => t.anchor === active.anchor) || active;
+      rebuildMarks();
+    } catch {
+      if (version !== revision) return;
+      loadFailed = true;
+    }
+    loading = false;
+    render();
+  }
+  async function remove() {
+    if (busy || !confirm(tr("删除这条问答及其全部追问？", "Delete this conversation and all replies?"))) return;
+    const version = ++revision, id = active.id;
+    busy = true;
+    render();
+    try {
+      const response = await request("/threads/" + encodeURIComponent(id), { method: "DELETE" });
+      if (version !== revision) return;
+      if (response.status === 401) return load(null);
+      if (!response.ok && response.status !== 404) throw new Error();
+      threads = threads.filter(t => t.id !== id);
+      active = null;
+      rebuildMarks();
+      busy = false;
+      render();
+    } catch {
+      if (version !== revision) return;
+      busy = false;
+      render();
+      status.textContent = failure;
+    }
+  }
+  async function readEvents(response, turn) {
+    const reader = response.body.getReader(), decoder = new TextDecoder();
+    let buffer = "";
+    try {
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done || pending !== turn) throw new Error();
+        buffer += decoder.decode(value, { stream: true });
+        const frames = buffer.split(/\r?\n\r?\n/);
+        buffer = frames.pop();
+        for (const frame of frames) {
+          const name = /^event: *(\w+)/m.exec(frame)?.[1];
+          if (!name) continue;
+          const data = JSON.parse(/^data: *(.*)$/m.exec(frame)[1]);
+          if (name === "error") throw new Error();
+          if (name === "meta") turn.id = data.thread_id;
+          if (name === "delta") {
+            const follow = body.scrollHeight - body.scrollTop - body.clientHeight < 80;
+            turn.content += data.text;
+            markdown(turn.target, turn.content);
+            if (follow) body.scrollTop = body.scrollHeight;
+          }
+          if (name === "done" && data.thread_id === turn.id && turn.content) return data;
+        }
+      }
+    } finally { await reader.cancel().catch(() => {}); }
+  }
+  form.onsubmit = async e => {
+    e.preventDefault();
+    const question = input.value.trim();
+    const model = modelSelect.value;
+    if (!question || !model || busy || loading || form.hidden) return;
+    const version = ++revision;
+    const context = [title, ...share.getBlocks().map(b => b.textContent)].join("\n").slice(0,24000);
+    if (!active) active = { kind: "paper", messages: [] };
+    const { id, kind, anchor, quote_text, section_title } = active;
+    pending = { question, model, content: "" };
+    busy = true;
+    render();
+    let message = failure;
+    try {
+      const response = await request("/ask", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ slug, lang, thread_id: id, kind, anchor, quote_text, section_title,
+          question, model, thinking_mode: thinkingMode, article_context: context })
+      });
+      if (version !== revision) return;
+      if (response.status === 401) {
+        const draft = input.value;
+        load(null);
+        input.value = draft;
+        return;
+      }
+      if ([402, 429, 403, 503].includes(response.status)) {
+        const data = await response.json();
+        if (version !== revision) return;
+        quota = data.quota || quota;
+        if (data.error === "pro_required") message = upgrade;
+        else if (response.status === 402) message = tr("积分不足，请切换标准模型或兑换积分。", "Low balance. Switch models or redeem a code.");
+        else if (data.error === "qa_unavailable") message = unavailable;
+        else if (response.status === 503)
+          message = tr("今日全站 AI 问答额度已达上限，明天再来", "Site-wide Q&A limit reached. Try again tomorrow.");
+        else if (response.status === 403)
+          message = tr("此账号已暂停问答。", "Q&A is suspended for this account.");
+        else if (data.error === "account_limited")
+          message = tr("账号受限，今日额度已用完。", "Restricted account. Daily limit reached.");
+        else {
+          message = tr("额度已用完，请兑换或明天再来。", "Redeem a code or try again tomorrow.");
+        }
+      }
+      if (!response.ok) throw new Error();
+      const done = await readEvents(response, pending);
+      if (version !== revision) return;
+      quota = done.quota;
+      active.id = done.thread_id;
+      active.messages.push({ role: "user", content: question, id: done.user_message_id },
+        { role: "assistant", content: pending.content, model: done.model || model, id: done.assistant_message_id });
+      threads = [active, ...threads.filter(t => t !== active)];
+      input.value = "";
+      message = "";
+      rebuildMarks();
+    } catch {
+      // Draft stays in the textarea until the server confirms both messages.
+    } finally {
+      if (version === revision) {
+        busy = false;
+        pending = null;
+        render();
+        status.textContent = message;
+        if (active?.messages.length > 2) body.scrollTop = body.scrollHeight;
+      }
+    }
+  };
+  input.onkeydown = e => {
+    if (e.key === "Enter" && !e.shiftKey && !e.isComposing && !mobile.matches) {
+      e.preventDefault();
+      form.requestSubmit();
+    }
+  };
+  document.addEventListener("pd-account", e => {
+    if (owner !== e.detail?.id) load(e.detail?.id);
+  });
+  load(window.PDAccounts?.userId);
+})();
