@@ -48,7 +48,7 @@
   const menu = $("#pd-menu");
   const billing = document.createElement("a");
   billing.href = "/billing/";
-  billing.textContent = en ? "Billing & Credits" : "额度与账单";
+  billing.textContent = en ? "Billing & Credits" : "\u989d\u5ea6\u4e0e\u8d26\u5355";
   menu.querySelector("#pd-logout").before(billing);
   const form = $("#pd-auth");
   const code = form.elements.code;
@@ -308,16 +308,14 @@
     const panel = block(root, "pd-audience", "section");
     const controls = block(panel, "pd-row pd-controls");
     element("h2", tr("Audience & DAU"), controls);
-    const range = segments(controls, {"7d":"7d", "30d":"30d", "90d":"90d"}, "30d", loadAudience, "Audience window");
-    const filter = segments(controls, {organic:"Organic", all:"All", admin:"Admin", bot:"Bot"}, "organic", () => {
-      loadAudience();
-      if (data) renderOverview(content, data, filter.value);
-    }, "Traffic");
+    const options = {engaged:"Engaged", organic:"Organic", all:"All", admin:"Admin", bot:"Bot"};
+    const range = segments(controls, {"7d":"7d", "30d":"30d", "90d":"90d"}, "30d", reload, "Audience window");
+    const filter = segments(controls, options, "organic", reload, "Traffic");
     const refresh = element("button", "↻", controls);
     refresh.className = "pd-refresh";
     refresh.title = tr("Refresh");
     refresh.setAttribute("aria-label", refresh.title);
-    refresh.onclick = () => { loadAudience(); loadOverview(); };
+    refresh.onclick = reload;
     const audience = block(panel, "pd-results");
     const overview = block(root, "pd-overview");
     const bar = block(overview, "pd-row pd-mod-bar");
@@ -334,41 +332,41 @@
       button.onclick = () => activate(id);
     }
     activate("reading");
-    const period = segments(bar, {"24h":"24h", "7d":"7d", "30d":"30d"}, "24h", loadOverview, "Time window");
+    const period = segments(bar, {"24h":"24h", "7d":"7d", "30d":"30d"}, "24h", reload, "Time window");
+    const scope = element("small", "", bar);
     element("a", labels.moderation, bar).href = en ? "/en/moderation/" : "/moderation/";
 
-    let data;
-    async function load(target, url, render) {
-      showLoading(target, "metrics");
-      const pending = target.firstChild;
+    let version = 0;
+    async function reload() {
+      const current = ++version;
+      const traffic = filter.value;
+      scope.textContent = tr("Traffic") + " · " + tr(options[traffic]);
+      showLoading(audience, "metrics");
+      showLoading(content, "metrics");
       try {
-        const result = await request("/admin/monitor/" + url);
-        if (pending.isConnected) render(target, result);
+        const [visitors, summary] = await Promise.all([
+          request("/admin/monitor/audience?window=" + range.value + "&traffic=" + traffic),
+          request("/admin/monitor/overview?window=" + period.value + "&traffic=" + traffic)
+        ]);
+        if (current !== version || !panel.isConnected) return;
+        renderAudience(audience, visitors, traffic);
+        renderOverview(content, summary, traffic);
       } catch (error) {
-        if (!pending.isConnected) return;
+        if (current !== version || !panel.isConnected) return;
         if (error.status === 401 || error.status === 403) return prompt(error.status === 403);
-        target.replaceChildren();
-        block(target, "pd-notice").textContent = labels.offline;
+        for (const target of [audience, content]) {
+          target.replaceChildren();
+          block(target, "pd-notice").textContent = labels.offline;
+        }
       }
     }
-    function loadAudience() {
-      load(audience, "audience?window=" + range.value + "&traffic=" + filter.value, renderAudience);
-    }
-    function loadOverview() {
-      data = null;
-      load(content, "overview?window=" + period.value, (target, result) => {
-        data = result;
-        renderOverview(target, result, filter.value);
-      });
-    }
-    loadAudience();
-    loadOverview();
+    reload();
   }
 
   const date = (ts, options = { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }) =>
     ts ? new Date(ts * 1000).toLocaleString(en ? "en-GB" : "zh-CN", { ...options, timeZone: "Asia/Shanghai" }) : "—";
   function badge(parent, key) {
-    const tag = element("span", kinds[key], parent);
+    const tag = element("span", key === "engaged" ? tr("Engaged") : kinds[key], parent);
     tag.className = "pd-kind " + key;
   }
 
@@ -500,7 +498,7 @@
     }
   }
 
-  function renderAudience(root, data) {
+  function renderAudience(root, data, filter) {
     root.replaceChildren();
     const cards = element("div", "", root);
     cards.className = "pd-metrics";
@@ -512,13 +510,15 @@
       ["Deep completion rate", percent(data.deep_completion_rate)],
       ["7-day return rate", percent(data.return_rate_7d)]
     ]) element("strong", value, element("div", tr(label), cards));
-    const engaged = block(cards, "pd-engaged", "section");
     const latest = data.today ?? data.series[data.series.length - 1];
-    for (const [label, value] of [
-      ["Yesterday's engaged DAU", y.engaged_dau],
-      ["Today's engaged DAU (partial)", latest?.engaged_dau]
-    ]) element("strong", value ?? "—", element("div", tr(label), engaged));
-    element("small", tr("Engaged DAU: visitors who interacted, viewed multiple pages, or signed in"), engaged);
+    if (filter !== "engaged") {
+      const engaged = block(cards, "pd-engaged", "section");
+      for (const [label, value] of [
+        ["Yesterday's engaged DAU", y.engaged_dau],
+        ["Today's engaged DAU (partial)", latest?.engaged_dau]
+      ]) element("strong", value ?? "—", element("div", tr(label), engaged));
+      element("small", tr("Engaged DAU: visitors who interacted, viewed multiple pages, or signed in"), engaged);
+    }
     const chart = block(root, "pd-box pd-chart");
     const head = block(chart, "pd-row");
     element("h3", tr("Audience trend"), head);
@@ -532,7 +532,7 @@
     draw("dau");
     const note = block(chart, "pd-row pd-note");
     element("small", tr("Shanghai time · Today is partial"), note);
-    element("small", tr("A deep read counts as complete after 90% scroll and 30 seconds of visible reading time."), note);
+    element("small", tr("A deep read counts as complete after 30% scroll and 30 seconds of visible reading time."), note);
 
     const pair = block(root, "pd-pair");
     const sources = block(pair, "pd-box");
@@ -588,66 +588,12 @@
     const latency = tr("Avg / max"), type = tr("Traffic");
     const source = tr("Referrer"), landing = tr("Landing page");
     const name = tr("Reader"), when = tr("Time");
-    const keys = Object.keys(kinds).filter(selected);
-    const requestsPanel = block(root, "pd-box pd-requests");
+    const keys = filter === "engaged" ? ["engaged"] : Object.keys(kinds).filter(selected);
     const health = block(root, "pd-health");
     const accounts = block(root, "pd-accounts");
-    const errors = keys.reduce((total, key) => total + (data.alerts?.[key] ?? totals[key]["5xx"]), 0);
-    block(health, errors ? "pd-failing" : "pd-healthy").textContent =
-      errors ? tr("Server errors") + " · " + errors : tr("No server errors");
-    for (const key of keys) {
-      const stats = totals[key], people = data.users[key], activity = data.activity[key];
-      if (all) badge(element("h3", "", health), key);
-      let cards = block(health, "pd-metrics");
-      function card(label, value, detail) {
-        const box = element("div", label, cards);
-        element("strong", value, box);
-        element("small", detail, box);
-      }
-      const server = stats.server_err_5xx ?? stats["5xx"];
-      const client = stats.client_err_4xx ?? stats["4xx"];
-      const rate = stats.server_error_rate_5xx ?? (stats.requests ? server / stats.requests : null);
-      card(requests, stats.requests, key === "organic"
-        ? kinds.admin + " " + totals.admin.requests + " · " + kinds.bot + " " + totals.bot.requests
-        : "");
-      card(tr("5xx error rate"), rate == null ? "—" : (100 * rate).toFixed(2) + "%",
-        "5xx · " + server + " · " + tr("4xx") + " · " + client);
-      if (server > 0) cards.lastChild.className = "pd-alert";
-      card(tr("Average latency"), stats.avg_ms + " ms", tr("Max ") + stats.max_ms + " ms");
-      if (people) {
-        if (all) badge(element("h3", "", accounts), key);
-        cards = block(accounts, "pd-metrics");
-        card(tr("Registered"), people.total, tr("Today ") + people.today +
-          tr(" · 7 days ") + people.last_7_days);
-        card(tr("Active readers"), activity.active_users, tr("New in window ") + people.window);
-        card(reads, activity.reads, bookmarks + " " + activity.bookmarks + " · " + comments + " " + activity.comments +
-          " · " + tr("Reactions ") + activity.reactions);
-      }
-    }
-
-    const legend = block(requestsPanel, "pd-row pd-trend-legend");
-    element("h3", tr("API request trends"), legend);
-    for (const key of keys) badge(legend, key);
-    element("small", tr("Shanghai time · ") +
-      (data.window === "24h" ? tr("Hourly") : tr("Daily")), legend);
-    trend(block(requestsPanel, "pd-chart-body"), data.traffic.series, keys,
-      data.window === "24h", tr("Requests by traffic class"));
     const table = (title, headers, records, parent = accounts, weights) =>
       monitorTable(parent, title, headers, records, parent === health, weights);
-    const routeNames = {
-      me: "Account status /me", reads: "Reading history", bookmarks: "Bookmarks",
-      comments: "Comments", reactions: "Reactions", auth: "Sign in", profile: "Profile and account",
-      events: "Behavior events", admin: "Administration", health: "Health check", other: "Other"
-    };
-    const eventNames = {
-      otp_send: "Code sent", login_success: "Signed in", signup: "Sign-up", login_fail: "Sign-in failed",
-      otp_verify_fail: "Incorrect code", rate_limited: "Rate limit reached", logout: "Signed out",
-      export: "Data export", account_export: "Data export", delete: "Account deletion",
-      account_delete: "Account deletion", admin_action: "Admin action"
-    };
     const label = (names, code) => Object.hasOwn(names, code) ? tr(names[code]) : code;
-    table(tr("Route health"), [tr("Route"), type, requests, tr("4xx blocked/unauth"), tr("5xx server"), latency + " (ms)"],
-      rows(data.routes).map(r => [label(routeNames, r.route_group), r.traffic_class, r.requests, r["4xx"], r["5xx"], r.avg_ms + " / " + r.max_ms]), health);
     if (data.behavior) {
       const section = element("section", "", root);
       section.className = "pd-behavior";
@@ -705,6 +651,66 @@
       table(tr("Event breakdown"), [tr("Event"), tr("Detail"), type, tr("Count")],
         rows(behavior.events).map(r => [label(names, r.event_name), label(details, r.detail) || "—", r.traffic_class, r.count]), detailsPair);
     }
+    if (filter === "engaged") {
+      block(health, "pd-box").textContent = tr("API requests cannot be attributed to individual visitors.");
+      block(accounts, "pd-box").textContent = tr("Accounts and audit records cannot be linked to visitors.");
+      return;
+    }
+    const requestsPanel = block(root, "pd-box pd-requests");
+    root.prepend(requestsPanel, health);
+    const errors = keys.reduce((total, key) => total + (data.alerts?.[key] ?? totals[key]["5xx"]), 0);
+    block(health, errors ? "pd-failing" : "pd-healthy").textContent =
+      errors ? tr("Server errors") + " · " + errors : tr("No server errors");
+    for (const key of keys) {
+      const stats = totals[key], people = data.users[key], activity = data.activity[key];
+      if (all) badge(element("h3", "", health), key);
+      let cards = block(health, "pd-metrics");
+      function card(label, value, detail) {
+        const box = element("div", label, cards);
+        element("strong", value, box);
+        element("small", detail, box);
+      }
+      const server = stats.server_err_5xx ?? stats["5xx"];
+      const client = stats.client_err_4xx ?? stats["4xx"];
+      const rate = stats.server_error_rate_5xx ?? (stats.requests ? server / stats.requests : null);
+      card(requests, stats.requests, key === "organic"
+        ? kinds.admin + " " + totals.admin.requests + " · " + kinds.bot + " " + totals.bot.requests
+        : "");
+      card(tr("5xx error rate"), rate == null ? "—" : (100 * rate).toFixed(2) + "%",
+        "5xx · " + server + " · " + tr("4xx") + " · " + client);
+      if (server > 0) cards.lastChild.className = "pd-alert";
+      card(tr("Average latency"), stats.avg_ms + " ms", tr("Max ") + stats.max_ms + " ms");
+      if (people) {
+        if (all) badge(element("h3", "", accounts), key);
+        cards = block(accounts, "pd-metrics");
+        card(tr("Registered"), people.total, tr("Today ") + people.today +
+          tr(" · 7 days ") + people.last_7_days);
+        card(tr("Active readers"), activity.active_users, tr("New in window ") + people.window);
+        card(reads, activity.reads, bookmarks + " " + activity.bookmarks + " · " + comments + " " + activity.comments +
+          " · " + tr("Reactions ") + activity.reactions);
+      }
+    }
+
+    const legend = block(requestsPanel, "pd-row pd-trend-legend");
+    element("h3", tr("API request trends"), legend);
+    for (const key of keys) badge(legend, key);
+    element("small", tr("Shanghai time · ") +
+      (data.window === "24h" ? tr("Hourly") : tr("Daily")), legend);
+    trend(block(requestsPanel, "pd-chart-body"), data.traffic.series, keys,
+      data.window === "24h", tr("Requests by traffic class"));
+    const routeNames = {
+      me: "Account status /me", reads: "Reading history", bookmarks: "Bookmarks",
+      comments: "Comments", reactions: "Reactions", auth: "Sign in", profile: "Profile and account",
+      events: "Behavior events", admin: "Administration", health: "Health check", other: "Other"
+    };
+    const eventNames = {
+      otp_send: "Code sent", login_success: "Signed in", signup: "Sign-up", login_fail: "Sign-in failed",
+      otp_verify_fail: "Incorrect code", rate_limited: "Rate limit reached", logout: "Signed out",
+      export: "Data export", account_export: "Data export", delete: "Account deletion",
+      account_delete: "Account deletion", admin_action: "Admin action"
+    };
+    table(tr("Route health"), [tr("Route"), type, requests, tr("4xx blocked/unauth"), tr("5xx server"), latency + " (ms)"],
+      rows(data.routes).map(r => [label(routeNames, r.route_group), r.traffic_class, r.requests, r["4xx"], r["5xx"], r.avg_ms + " / " + r.max_ms]), health);
     if (filter !== "bot") table(tr("Reader directory"),
       [name, type, tr("Providers"), tr("Joined"), reads, bookmarks, comments, tr("Last active")],
       data.directory.filter(r => selected(r.is_admin ? "admin" : "organic")).map(r => [

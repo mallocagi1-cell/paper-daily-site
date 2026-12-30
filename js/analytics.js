@@ -187,7 +187,7 @@
     depth();
   }
   function depth() {
-    if (visibleSince === null || document.visibilityState !== "visible" || reached.has("complete")) return;
+    if (visibleSince === null || document.visibilityState !== "visible") return;
     const article = document.querySelector("#article, article.deep-read-article") || document.querySelector("article");
     const rect = article?.getBoundingClientRect();
     const progress = rect?.height ? (innerHeight - rect.top) / rect.height :
@@ -198,11 +198,12 @@
         trackEvent("deep_scroll", { detail: String(threshold), slug });
       }
     }
+    if (reached.has("complete") || article?.id !== "article" || progress < 0.3) return;
     const remaining = 30000 - elapsed - (performance.now() - visibleSince);
-    if (remaining <= 0 && reached.has(90) && article?.id === "article") {
+    if (remaining <= 0) {
       reached.add("complete");
       trackEvent("deep_complete");
-    } else if (remaining > 0 && reached.has(90)) {
+    } else {
       clearTimeout(dwellTimer);
       dwellTimer = setTimeout(depth, Math.ceil(remaining));
     }
