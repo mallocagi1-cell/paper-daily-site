@@ -1,0 +1,996 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="color-scheme" content="light dark" />
+  <title>生成式召回做实时库存过滤，加张购买份额表比单纯 Trie 树屏蔽高出三成召回 — 深度解读 · Paper Daily</title>
+  <meta name="description" content="深度解读《Blocking Is Not Enough: Real-Time Item Filtering for Generative Recommendation》：用 Semantic ID 做生成式召回，商品下架时通常屏蔽无货分支，但剩余分支仍带着下架商品的概率…" />
+  <link rel="canonical" href="https://paper-daily.com/papers/trie/" />
+  <link rel="alternate" hreflang="zh-CN" href="https://paper-daily.com/papers/trie/" />
+  <link rel="alternate" hreflang="en" href="https://paper-daily.com/en/papers/trie/" />
+  <link rel="alternate" hreflang="x-default" href="https://paper-daily.com/papers/trie/" />
+  <meta property="og:site_name" content="Paper Daily" />
+  <meta property="og:type" content="article" />
+  <meta property="og:title" content="生成式召回做实时库存过滤，加张购买份额表比单纯 Trie 树屏蔽高出三成召回 — 深度解读 · Paper Daily" />
+  <meta property="og:description" content="深度解读《Blocking Is Not Enough: Real-Time Item Filtering for Generative Recommendation》：用 Semantic ID 做生成式召回，商品下架时通常屏蔽无货分支，但剩余分支仍带着下架商品的概率…" />
+  <meta property="og:url" content="https://paper-daily.com/papers/trie/" />
+  <meta property="og:locale" content="zh_CN" />
+  <meta property="og:image" content="https://paper-daily.com/og-image.png?v=23bdd558" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta property="og:image:alt" content="Paper Daily" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="生成式召回做实时库存过滤，加张购买份额表比单纯 Trie 树屏蔽高出三成召回 — 深度解读 · Paper Daily" />
+  <meta name="twitter:description" content="深度解读《Blocking Is Not Enough: Real-Time Item Filtering for Generative Recommendation》：用 Semantic ID 做生成式召回，商品下架时通常屏蔽无货分支，但剩余分支仍带着下架商品的概率…" />
+  <meta name="twitter:image" content="https://paper-daily.com/og-image.png?v=23bdd558" />
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"BlogPosting","headline":"生成式召回做实时库存过滤，加张购买份额表比单纯 Trie 树屏蔽高出三成召回","description":"深度解读《Blocking Is Not Enough: Real-Time Item Filtering for Generative Recommendation》：用 Semantic ID 做生成式召回，商品下架时通常屏蔽无货分支，但剩余分支仍带着下架商品的概率…","inLanguage":"zh-CN","datePublished":"2026-12-30","dateModified":"2026-12-30","url":"https://paper-daily.com/papers/trie/","mainEntityOfPage":{"@type":"WebPage","@id":"https://paper-daily.com/papers/trie/"},"image":"https://paper-daily.com/og-image.png?v=23bdd558","articleSection":"Generative","author":{"@type":"Organization","name":"Paper Daily","url":"https://paper-daily.com/"},"publisher":{"@type":"Organization","name":"Paper Daily","url":"https://paper-daily.com/","logo":{"@type":"ImageObject","url":"https://paper-daily.com/icon-512.png","width":512,"height":512}},"isPartOf":{"@type":"WebSite","name":"Paper Daily","url":"https://paper-daily.com/"},"about":{"@type":"ScholarlyArticle","name":"Blocking Is Not Enough: Real-Time Item Filtering for Generative Recommendation","url":"https://arxiv.org/abs/2612.44000","identifier":"arXiv:2612.44000","author":"Jie Li, Dudu Luo, Jiayang Niu, Ke Deng, Yongli Ren","datePublished":"2026-12-27"},"citation":"https://arxiv.org/abs/2612.44000"}</script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Paper Daily","item":"https://paper-daily.com/"},{"@type":"ListItem","position":2,"name":"深度解读","item":"https://paper-daily.com/deep-readings/"},{"@type":"ListItem","position":3,"name":"Blocking Is Not Enough: Real-Time Item Filtering for Generative Recommendation","item":"https://paper-daily.com/papers/trie/"}]}</script>
+  <meta property="article:published_time" content="2026-12-30" />
+  <meta property="article:modified_time" content="2026-12-30" />
+  <script async src="https://www.googletagmanager.com/gtag/js?id=G-QGGC9ELS2R"></script>
+  <script>window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments);}gtag('js',new Date());gtag('config','G-QGGC9ELS2R',{anonymize_ip:true,send_page_view:false});gtag('event','page_view',{page_location:location.href,page_title:document.title});</script>
+  <script>document.documentElement.classList.add('js');(function(){try{if(localStorage.getItem('pd-rail')==='collapsed')document.documentElement.dataset.rail='collapsed';var t=localStorage.getItem('pd-theme');if(t!=='light'&&t!=='dark')t=window.matchMedia&&matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';document.documentElement.setAttribute('data-theme',t)}catch(e){document.documentElement.setAttribute('data-theme','light')}})();(function(){try{var l=location;if(/\/index\.html$/.test(l.pathname))history.replaceState(history.state,'',l.pathname.replace(/index\.html$/,'')+l.search+l.hash)}catch(e){}})();</script>
+  <script>(function () { try {
+var d = document, h = d.documentElement, L = localStorage, S = sessionStorage, K = 'pd-lang',
+pl = /^zh/i.test(h.lang) ? 'zh' : 'en', q = /[?&]lang=(zh|en)\b/.exec(location.search), M = window.PD_LANG_MODE || 'sheet';
+function ev(a) { try { window.gtag && gtag('event', 'lang_suggest', { action: a, page_lang: pl }) } catch (e) {} }
+d.addEventListener('click', function (e) {
+var a = e.target.closest && e.target.closest('a.lang-tg,a[data-pd-lang]');
+if (a) try { L.setItem(K, a.getAttribute('data-pd-lang') || (/^zh/i.test(a.getAttribute('hreflang')) ? 'zh' : 'en')) } catch (x) {}
+}, true);
+if (q) { L.setItem(K, q[1]); return; }
+if (L.getItem(K) || /bot|crawl|spider|slurp|mediapartners|lighthouse|headless|facebookexternal|preview/i.test(navigator.userAgent)) return;
+var r = d.referrer; if (r && r.indexOf(location.origin + '/') === 0) return;
+var ul = (navigator.languages && navigator.languages[0]) || navigator.language || '', want = /^zh/i.test(ul) ? 'zh' : 'en';
+if (want === pl) return;
+var ln = d.querySelector('link[rel=alternate][hreflang=' + (want === 'zh' ? 'zh-CN' : 'en') + ']'); if (!ln) return;
+var u = new URL(ln.href); u = location.origin + u.pathname + location.hash;
+if (M === 'redirect') { if (S.getItem('pd-lang-r')) return; S.setItem('pd-lang-r', '1'); location.replace(u); return; }
+if (S.getItem('pd-lang-bar')) return;
+function init() {
+var z = want === 'zh', el = d.createElement('div'), st = d.createElement('style'), shown = false, y0 = scrollY, dir = '', tm = 0, iv = 0;
+st.textContent =
+'.pd-lbC{position:fixed;left:0;right:0;bottom:0;z-index:15;background:var(--paper,#fff);border-top:1px solid var(--line,#e6e3df);' +
+'box-shadow:0 -6px 18px rgba(0,0,0,.05);color:var(--ink2,#4a4a4a);font:400 14px/1.3 var(--sans,-apple-system,"PingFang SC",sans-serif);' +
+'padding:0 12px env(safe-area-inset-bottom) 16px;transition:transform .22s ease,visibility 0s linear 0s}' +
+'.pd-lbC .in{max-width:760px;margin:0 auto;height:44px;display:flex;align-items:center;gap:10px}' +
+'.pd-lbC .t{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}' +
+'.pd-lbC a{flex:none;color:var(--ink,#141414);font:600 15px/1.3 var(--serif,Georgia,serif);text-decoration:none;border-bottom:1px solid var(--red,#D9643A);padding-bottom:1px;white-space:nowrap}' +
+'.pd-lbC a:hover{color:var(--red,#D9643A)}' +
+'.pd-lbC button{flex:none;display:inline-flex;align-items:center;justify-content:center;width:32px;height:32px;border:0;border-radius:50%;background:transparent;color:var(--mute,#8c8c8c);font:400 18px/1 sans-serif;cursor:pointer}' +
+'.pd-lbC button:hover{color:var(--ink,#141414);background:var(--line,#e6e3df)}' +
+'.pd-lbC.hide{transform:translateY(calc(100% + 8px));visibility:hidden;transition:transform .22s ease,visibility 0s linear .22s}' +
+'@media(prefers-reduced-motion:reduce){.pd-lbC,.pd-lbC.hide{transition:none}}' +
+'html.pd-lbC-on body{padding-bottom:calc(44px + env(safe-area-inset-bottom))}' +
+'html.pd-lbC-on .pd-toast,html.pd-lbC-on .kb-toast{bottom:calc(56px + env(safe-area-inset-bottom))}';
+el.className = 'pd-lbC hide'; el.setAttribute('role', 'region'); el.setAttribute('lang', z ? 'zh-CN' : 'en');
+el.setAttribute('aria-label', z ? '\u8bed\u8a00' : 'Language');
+el.innerHTML = '<div class="in"><span class="t">' + (z ? '\u672c\u9875\u6709\u4e2d\u6587\u7248' : 'English version available') + '</span>' +
+'<a data-pd-lang="' + want + '" href="' + u + '">' + (z ? '\u5207\u6362\u5230\u4e2d\u6587 →' : 'Read in English →') + '</a>' +
+'<button type="button" aria-label="' + (z ? '\u5173\u95ed' : 'Close') + '">×</button></div>';
+d.head.appendChild(st); d.body.appendChild(el); h.classList.add('pd-lbC-on');
+var IA = 'a[href],button,input,select,textarea,summary,iframe,[role=button],[tabindex]:not([tabindex="-1"]),.pd-shC';
+function clear() {
+var inset = parseFloat(getComputedStyle(el).bottom) || 0;
+var top = innerHeight - inset - el.offsetHeight, all = d.querySelectorAll(IA);
+for (var i = 0; i < all.length; i++) {
+var e = all[i]; if (el.contains(e)) continue;
+var b = e.getBoundingClientRect();
+if (!b.width || !b.height || b.bottom <= top + 1 || b.top >= innerHeight - 1) continue;
+if (inset && e.closest('.mobile-nav')) continue;
+if (getComputedStyle(e).visibility === 'hidden') continue;
+if (b.right > 0 && b.right <= el.getBoundingClientRect().left) continue;
+return false;
+}
+return true;
+}
+function recheck() { if (!el.classList.contains('hide') && !clear()) hide(); }
+try { new ResizeObserver(recheck).observe(d.body); } catch (e) {}
+function show() {
+if (!clear()) return hide(); el.classList.remove('hide');
+if (!iv) iv = setInterval(recheck, 300);
+if (!shown) { shown = true; S.setItem('pd-lang-bar', '1'); ev('show'); }
+}
+function hide() { el.classList.add('hide'); clearInterval(iv); iv = 0; }
+function rest() { var end = innerHeight + scrollY >= d.documentElement.scrollHeight - 2; if (dir !== 'down' || end) show(); else hide(); }
+addEventListener('scroll', function () {
+var y = scrollY; if (Math.abs(y - y0) < 4) return; dir = y > y0 ? 'down' : 'up'; y0 = y;
+if (dir === 'down') hide();
+clearTimeout(tm); tm = setTimeout(rest, 180);
+}, { passive: true });
+addEventListener('resize', function () { clearTimeout(tm); tm = setTimeout(rest, 180); });
+setTimeout(rest, 700);  // first look once fonts / lazy images have settled
+var p0 = location.pathname;
+el.querySelector('a').addEventListener('click', function () {
+var t = d.querySelector('.lang-tg[data-base]');  // SPA views move via pushState: follow the synced language toggle
+if (location.pathname !== p0 && t) this.href = t.href; ev('accept');
+});
+el.querySelector('button').addEventListener('click', function () { L.setItem(K, pl); el.remove(); h.classList.remove('pd-lbC-on'); ev('dismiss'); });
+}
+if (d.readyState === 'loading') d.addEventListener('DOMContentLoaded', init); else init();
+} catch (e) {} })();</script>
+  <script>(function(){try{var C={"w":[["halloween","2026-10-30","2026-10-31"],["christmas","2026-12-24","2026-12-25"],["newyear","2026-12-31","2027-01-01"]],"g":{"halloween":{"zh":"Hoot 说：万圣节快乐，今天的论文不捣蛋 🎃","en":"Hoot says: Happy Halloween! Today’s papers are all treats, no tricks 🎃"},"christmas":{"zh":"Hoot 说：圣诞快乐。今晚先读这篇，袜子可以稍后再挂。","en":"Hoot says: Merry Christmas. Read this one first — the stocking can wait."},"newyear":{"zh":"Hoot 说：新年快乐。2027 年从这篇开始读也好。","en":"Hoot says: Happy New Year. 2027 might as well start with this paper."}},"s":{"halloween":{"hero":["witch","dcbb9d88b3"],"point":["witchpoint","49fe8c3dfd"]},"christmas":{"hero":["santa","a4cacbba25"],"point":["santapoint","0173100fbd"]},"newyear":{"hero":["party","3aac3469c9"],"point":["partypoint","4716499eac"]}},"sp":{"halloween":{"pose":"witch","g":{"zh":"万圣节快乐！","en":"Happy Halloween!"},"p":["<svg viewBox=\"0 0 40 20\"><path fill=\"#3B2A4A\" d=\"M20 6c1-2 2-3 2-3l1 3c3-1 7-1 9-4 1 3 4 5 8 5-3 1-5 4-5 8-2-2-5-2-7 0-1-2-4-3-6-2-2-1-5 0-6 2-2-2-5-2-7 0 0-4-2-7-5-8 4 0 7-2 8-5 2 3 6 3 9 4l1-3s1 1 2 3z\"/></svg>","<svg viewBox=\"0 0 40 40\"><path fill=\"#2F6B2F\" d=\"M19 4h4l-1 7h-3z\"/><ellipse cx=\"13\" cy=\"24\" rx=\"10\" ry=\"12\" fill=\"#E8761E\"/><ellipse cx=\"27\" cy=\"24\" rx=\"10\" ry=\"12\" fill=\"#E8761E\"/><ellipse cx=\"20\" cy=\"24\" rx=\"8\" ry=\"13\" fill=\"#F28C2E\"/><path fill=\"#5A2A08\" d=\"M13 21l3-4 3 4zm8 0l3-4 3 4zm-7 6q6 5 12 0l-2 3-2-2-2 2-2-2-2 2z\"/></svg>","<svg viewBox=\"0 0 40 20\"><path fill=\"#3B2A4A\" d=\"M20 6c1-2 2-3 2-3l1 3c3-1 7-1 9-4 1 3 4 5 8 5-3 1-5 4-5 8-2-2-5-2-7 0-1-2-4-3-6-2-2-1-5 0-6 2-2-2-5-2-7 0 0-4-2-7-5-8 4 0 7-2 8-5 2 3 6 3 9 4l1-3s1 1 2 3z\"/></svg>","<svg viewBox=\"0 0 40 24\"><path fill=\"#B79CF0\" d=\"M2 4l9 8-9 8zm36 0l-9 8 9 8z\"/><circle cx=\"20\" cy=\"12\" r=\"9\" fill=\"#F28C2E\"/><path d=\"M14 8l12 8M13 14l10 6M17 4l10 7\" stroke=\"#fff\" stroke-width=\"2\"/></svg>","<svg viewBox=\"0 0 20 20\"><path fill=\"#F5C542\" d=\"M10 1l2.6 6 6.4.5-5 4.2 1.6 6.3L10 14.6 4.4 18l1.6-6.3-5-4.2 6.4-.5z\"/></svg>","<svg viewBox=\"0 0 40 40\"><path fill=\"#2F6B2F\" d=\"M19 4h4l-1 7h-3z\"/><ellipse cx=\"13\" cy=\"24\" rx=\"10\" ry=\"12\" fill=\"#E8761E\"/><ellipse cx=\"27\" cy=\"24\" rx=\"10\" ry=\"12\" fill=\"#E8761E\"/><ellipse cx=\"20\" cy=\"24\" rx=\"8\" ry=\"13\" fill=\"#F28C2E\"/><path fill=\"#5A2A08\" d=\"M13 21l3-4 3 4zm8 0l3-4 3 4zm-7 6q6 5 12 0l-2 3-2-2-2 2-2-2-2 2z\"/></svg>","<svg viewBox=\"0 0 40 20\"><path fill=\"#3B2A4A\" d=\"M20 6c1-2 2-3 2-3l1 3c3-1 7-1 9-4 1 3 4 5 8 5-3 1-5 4-5 8-2-2-5-2-7 0-1-2-4-3-6-2-2-1-5 0-6 2-2-2-5-2-7 0 0-4-2-7-5-8 4 0 7-2 8-5 2 3 6 3 9 4l1-3s1 1 2 3z\"/></svg>","<svg viewBox=\"0 0 20 20\"><path fill=\"#F5C542\" d=\"M10 1l2.6 6 6.4.5-5 4.2 1.6 6.3L10 14.6 4.4 18l1.6-6.3-5-4.2 6.4-.5z\"/></svg>","<svg viewBox=\"0 0 40 24\"><path fill=\"#B79CF0\" d=\"M2 4l9 8-9 8zm36 0l-9 8 9 8z\"/><circle cx=\"20\" cy=\"12\" r=\"9\" fill=\"#F28C2E\"/><path d=\"M14 8l12 8M13 14l10 6M17 4l10 7\" stroke=\"#fff\" stroke-width=\"2\"/></svg>","<svg viewBox=\"0 0 40 20\"><path fill=\"#3B2A4A\" d=\"M20 6c1-2 2-3 2-3l1 3c3-1 7-1 9-4 1 3 4 5 8 5-3 1-5 4-5 8-2-2-5-2-7 0-1-2-4-3-6-2-2-1-5 0-6 2-2-2-5-2-7 0 0-4-2-7-5-8 4 0 7-2 8-5 2 3 6 3 9 4l1-3s1 1 2 3z\"/></svg>"],"bg":"rgba(40,22,48,.55)","fg":"#FBF3EA","ac":"#F0A35E","img":["witch","dcbb9d88b3"]},"christmas":{"pose":"santa","g":{"zh":"圣诞快乐！","en":"Merry Christmas!"},"p":["<svg viewBox=\"0 0 24 24\"><path fill=\"none\" stroke=\"#FBF6EC\" stroke-width=\"1.6\" stroke-linecap=\"round\" d=\"M12 2v20M3.3 7l17.4 10M3.3 17 20.7 7M9 4l3 3 3-3m-6 16 3-3 3 3M3.5 10.5 7.7 9.5 6.7 5.3m13.8 8.2-4.2 1 1 4.2m-13.8-5.2 4.2 1-1 4.2m13.8-8.2-4.2-1 1-4.2\"/></svg>","<svg viewBox=\"0 0 20 20\"><path fill=\"#F5C542\" d=\"M10 1l2.6 6 6.4.5-5 4.2 1.6 6.3L10 14.6 4.4 18l1.6-6.3-5-4.2 6.4-.5z\"/></svg>","<svg viewBox=\"0 0 24 24\"><path fill=\"none\" stroke=\"#FBF6EC\" stroke-width=\"1.6\" stroke-linecap=\"round\" d=\"M12 2v20M3.3 7l17.4 10M3.3 17 20.7 7M9 4l3 3 3-3m-6 16 3-3 3 3M3.5 10.5 7.7 9.5 6.7 5.3m13.8 8.2-4.2 1 1 4.2m-13.8-5.2 4.2 1-1 4.2m13.8-8.2-4.2-1 1-4.2\"/></svg>","<svg viewBox=\"0 0 24 24\"><path fill=\"none\" stroke=\"#F5C542\" stroke-width=\"2\" d=\"M10 7V3h4v4\"/><circle cx=\"12\" cy=\"14\" r=\"7\" fill=\"#C13A2E\"/><path d=\"M6 15q6 3 12 0\" fill=\"none\" stroke=\"#FBF6EC\" stroke-width=\"1.5\"/></svg>","<svg viewBox=\"0 0 24 24\"><path fill=\"none\" stroke=\"#FBF6EC\" stroke-width=\"1.6\" stroke-linecap=\"round\" d=\"M12 2v20M3.3 7l17.4 10M3.3 17 20.7 7M9 4l3 3 3-3m-6 16 3-3 3 3M3.5 10.5 7.7 9.5 6.7 5.3m13.8 8.2-4.2 1 1 4.2m-13.8-5.2 4.2 1-1 4.2m13.8-8.2-4.2-1 1-4.2\"/></svg>","<svg viewBox=\"0 0 20 20\"><path fill=\"#F5C542\" d=\"M10 1l2.6 6 6.4.5-5 4.2 1.6 6.3L10 14.6 4.4 18l1.6-6.3-5-4.2 6.4-.5z\"/></svg>","<svg viewBox=\"0 0 24 24\"><path fill=\"none\" stroke=\"#FBF6EC\" stroke-width=\"1.6\" stroke-linecap=\"round\" d=\"M12 2v20M3.3 7l17.4 10M3.3 17 20.7 7M9 4l3 3 3-3m-6 16 3-3 3 3M3.5 10.5 7.7 9.5 6.7 5.3m13.8 8.2-4.2 1 1 4.2m-13.8-5.2 4.2 1-1 4.2m13.8-8.2-4.2-1 1-4.2\"/></svg>","<svg viewBox=\"0 0 24 24\"><path fill=\"none\" stroke=\"#F5C542\" stroke-width=\"2\" d=\"M10 7V3h4v4\"/><circle cx=\"12\" cy=\"14\" r=\"7\" fill=\"#C13A2E\"/><path d=\"M6 15q6 3 12 0\" fill=\"none\" stroke=\"#FBF6EC\" stroke-width=\"1.5\"/></svg>","<svg viewBox=\"0 0 24 24\"><path fill=\"none\" stroke=\"#FBF6EC\" stroke-width=\"1.6\" stroke-linecap=\"round\" d=\"M12 2v20M3.3 7l17.4 10M3.3 17 20.7 7M9 4l3 3 3-3m-6 16 3-3 3 3M3.5 10.5 7.7 9.5 6.7 5.3m13.8 8.2-4.2 1 1 4.2m-13.8-5.2 4.2 1-1 4.2m13.8-8.2-4.2-1 1-4.2\"/></svg>"],"bg":"rgba(18,49,32,.55)","fg":"#FBF6EC","ac":"#F5C542","img":["santa","a4cacbba25"]},"newyear":{"pose":"party","g":{"zh":"新年快乐！","en":"Happy New Year!"},"p":["<svg viewBox=\"0 0 24 24\"><path stroke=\"#C8A44A\" stroke-width=\"1.8\" stroke-linecap=\"round\" d=\"M12 8V3m0 13v5M8 12H3m13 0h5M9 9 6 6M15 15l3 3M9 15l-3 3m9-9 3-3\"/><circle cx=\"12\" cy=\"12\" r=\"1.5\" fill=\"#FBF6EC\"/></svg>","<svg viewBox=\"0 0 24 24\"><path fill=\"#C8A44A\" d=\"M12 2l2.5 7.5L22 12l-7.5 2.5L12 22l-2.5-7.5L2 12l7.5-2.5z\"/></svg>","<svg viewBox=\"0 0 24 24\"><path fill=\"#C8A44A\" d=\"M12 2l2.5 7.5L22 12l-7.5 2.5L12 22l-2.5-7.5L2 12l7.5-2.5z\"/></svg>","<svg viewBox=\"0 0 24 24\"><path stroke=\"#C8A44A\" stroke-width=\"1.8\" stroke-linecap=\"round\" d=\"M12 8V3m0 13v5M8 12H3m13 0h5M9 9 6 6M15 15l3 3M9 15l-3 3m9-9 3-3\"/><circle cx=\"12\" cy=\"12\" r=\"1.5\" fill=\"#FBF6EC\"/></svg>","<svg viewBox=\"0 0 24 24\"><path fill=\"#C8A44A\" d=\"M12 2l2.5 7.5L22 12l-7.5 2.5L12 22l-2.5-7.5L2 12l7.5-2.5z\"/></svg>","<svg viewBox=\"0 0 24 24\"><path stroke=\"#C8A44A\" stroke-width=\"1.8\" stroke-linecap=\"round\" d=\"M12 8V3m0 13v5M8 12H3m13 0h5M9 9 6 6M15 15l3 3M9 15l-3 3m9-9 3-3\"/><circle cx=\"12\" cy=\"12\" r=\"1.5\" fill=\"#FBF6EC\"/></svg>","<svg viewBox=\"0 0 24 24\"><path fill=\"#C8A44A\" d=\"M12 2l2.5 7.5L22 12l-7.5 2.5L12 22l-2.5-7.5L2 12l7.5-2.5z\"/></svg>","<svg viewBox=\"0 0 24 24\"><path fill=\"#C8A44A\" d=\"M12 2l2.5 7.5L22 12l-7.5 2.5L12 22l-2.5-7.5L2 12l7.5-2.5z\"/></svg>","<svg viewBox=\"0 0 24 24\"><path stroke=\"#C8A44A\" stroke-width=\"1.8\" stroke-linecap=\"round\" d=\"M12 8V3m0 13v5M8 12H3m13 0h5M9 9 6 6M15 15l3 3M9 15l-3 3m9-9 3-3\"/><circle cx=\"12\" cy=\"12\" r=\"1.5\" fill=\"#FBF6EC\"/></svg>"],"bg":"rgba(16,28,48,.55)","fg":"#FBF6EC","ac":"#C8A44A","img":["party","3aac3469c9"]}},"css":"#pd-splash{position:fixed;inset:0;z-index:2147483000;pointer-events:none;display:flex;align-items:center;justify-content:center;background:radial-gradient(circle at 50% 45%,var(--sp-bg) 0,rgba(0,0,0,0) 70%);animation:pdsp-out .45s ease-in 1.75s forwards;contain:strict}#pd-splash.pdsp-x{animation:pdsp-out .2s ease-in forwards}#pd-splash .pdsp-c{position:relative;text-align:center;animation:pdsp-pop .6s cubic-bezier(.3,1.6,.5,1) both}#pd-splash .pdsp-c img{width:min(34vw,150px);height:auto;display:block;margin:0 auto;animation:pdsp-bob 1.1s ease-in-out .6s infinite alternate;filter:drop-shadow(0 6px 14px rgba(0,0,0,.25))}#pd-splash .pdsp-t{margin-top:.4em;font:700 clamp(22px,6vw,40px)/1.2 system-ui,sans-serif;color:var(--sp-fg);text-shadow:0 2px 0 var(--sp-ac),0 4px 16px rgba(0,0,0,.45);letter-spacing:.04em}#pd-splash .pdsp-p{position:absolute;left:50%;top:45%;width:var(--s);opacity:0;animation:pdsp-fly 1.5s ease-out var(--d) forwards}#pd-splash .pdsp-p svg{display:block;width:100%;height:auto}@keyframes pdsp-pop{0%{transform:translateY(40vh) scale(.3) rotate(-20deg);opacity:0}100%{transform:none;opacity:1}}@keyframes pdsp-bob{to{transform:translateY(-8px) rotate(4deg)}}@keyframes pdsp-fly{0%{transform:translate(-50%,-50%) scale(.2);opacity:0}15%{opacity:1}100%{transform:translate(calc(-50% + var(--x)),calc(-50% + var(--y))) scale(1) rotate(var(--r));opacity:0}}@keyframes pdsp-out{to{opacity:0;visibility:hidden}}@media (prefers-reduced-motion:reduce){#pd-splash,#pd-splash *{animation:none!important}#pd-splash .pdsp-p{display:none}}"},d=document.documentElement,q=/[?&]season=([a-z]+)/.exec(location.search),t=new Date(Date.now()+288e5).toISOString().slice(0,10),n=null;for(var i=0;i<C.w.length;i++){var w=C.w[i];if(q?q[1]===w[0]:(t>=w[1]&&t<=w[2])){n=w[0];break}}if(!n)return;d.setAttribute('data-season',n);document.addEventListener('DOMContentLoaded',function(){var m=C.s[n]||{};[].forEach.call(document.querySelectorAll('img.pd-mk'),function(e){var s=e.getAttribute('src')||'',r=/hoot-([a-z]+)\.svg\?v=[0-9a-f]+/.exec(s);if(r&&m[r[1]])e.setAttribute('src',s.replace(r[0],'hoot-'+m[r[1]][0]+'.svg?v='+m[r[1]][1]))});var p=document.getElementById('home-notes'),g=C.g[n];if(p&&g&&!p.querySelector('[role=note]:not([hidden])')){var b=document.createElement('span');b.setAttribute('role','note');b.textContent=g[(d.lang||'').slice(0,2)==='en'?'en':'zh'];p.appendChild(b)}try{splash()}catch(e){}});function splash(){var S=C.sp[n];if(!S||!document.body)return;var k='pd-splash:'+n,ls=null;try{ls=window.localStorage}catch(e){}var f=/[?&]splash=1/.test(location.search);if(!f&&ls&&ls.getItem(k)===t)return;try{ls&&ls.setItem(k,t)}catch(e){}var en=(d.lang||'').slice(0,2)==='en',im=document.querySelector('img.pd-mk'),pre=im?(im.getAttribute('src')||'').split('mascot/hoot-')[0]:'/';if(!document.getElementById('pd-splash-css')){var st=document.createElement('style');st.id='pd-splash-css';st.textContent=C.css;document.head.appendChild(st)}var o=document.createElement('div');o.id='pd-splash';o.setAttribute('aria-hidden','true');o.style.cssText='--sp-bg:'+S.bg+';--sp-fg:'+S.fg+';--sp-ac:'+S.ac;var h='',P=S.p;for(var j=0;j<P.length;j++){var a=j/P.length*6.283+.3,r=28+(j%3)*9;h+='<i class=\'pdsp-p\' style=\'--s:'+(34+(j%3)*12)+'px;--d:'+(.15+j*.06).toFixed(2)+'s;--x:'+Math.round(Math.cos(a)*r)+'vmin;--y:'+Math.round(Math.sin(a)*r)+'vmin;--r:'+((j%2?1:-1)*(20+j*7))+'deg\'>'+P[j]+'</i>'}h+='<div class=\'pdsp-c\'><img alt=\'\' src=\''+pre+'mascot/hoot-'+S.img[0]+'.svg?v='+S.img[1]+'\'><div class=\'pdsp-t\'></div></div>';o.innerHTML=h;o.querySelector('.pdsp-t').textContent=S.g[en?'en':'zh'];document.body.appendChild(o);var rm=matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches,done=0;function x(){if(done)return;done=1;o.className='pdsp-x';setTimeout(function(){o.remove()},250);['pointerdown','keydown','scroll','wheel','touchstart'].forEach(function(v){removeEventListener(v,x,true)})}['pointerdown','keydown','scroll','wheel','touchstart'].forEach(function(v){addEventListener(v,x,{capture:true,passive:true})});setTimeout(x,rm?1400:2200)}}catch(e){}})();</script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Serif+Display:wght@600;700&family=Noto+Serif+SC:wght@400;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="../../css/pages.css?v=6a9e80e753" />
+<link rel="alternate" type="application/rss+xml" title="Paper Daily · 全部方向" href="https://paper-daily.com/feed.xml" />
+<script src="../../js/analytics.js?v=6a9e80e753" defer></script>
+<link rel="stylesheet" href="../../css/accounts.css?v=6a9e80e753">
+<script src="../../js/accounts.js?v=6a9e80e753" defer></script>
+<link rel="icon" href="/favicon.ico?v=48c7b79b" sizes="16x16 32x32 48x48" /><link rel="icon" href="/favicon.svg?v=48c7b79b" type="image/svg+xml" /><link rel="icon" href="/favicon-48.png?v=48c7b79b" type="image/png" sizes="48x48" /><link rel="icon" href="/favicon-32.png?v=48c7b79b" type="image/png" sizes="32x32" /><link rel="apple-touch-icon" href="/apple-touch-icon.png?v=48c7b79b" sizes="180x180" /><link rel="manifest" href="/site.webmanifest?v=48c7b79b" />
+<link rel="stylesheet" href="../../selshare/ss.css?v=395343af2f">
+<link rel="stylesheet" href="../../share/share.css?v=9c05e6baf3">
+<link rel="stylesheet" href="../../rx/rx.css?v=f76da0da91">
+<link rel="stylesheet" href="../../vendor/katex/katex.min.css?v=6a9e80e753"><style>.katex-display{overflow-x:auto;overflow-y:hidden;padding:4px 0;margin:1em 0}.katex{font-size:1.08em}</style>
+</head>
+<body class="t-generative">
+<div class="navwrap"><div class="wrap"><nav class="nav" aria-label="主导航">
+  <a class="hb" href="../../" title="为搜索与推荐工程师挑选的每日 GenAI 论文 · 评分 · 深度解读"><img class="pd-mk pd-mk-nav" src="../../mascot/hoot-hero.svg?v=806ae3427b" alt="" aria-hidden="true" width="30" height="30" decoding="async" data-no-lightbox />Paper <span>Daily</span></a>
+  <button type="button" class="rail-toggle" disabled aria-expanded="true" aria-label="收起侧栏" title="收起侧栏" data-collapse="收起侧栏" data-expand="展开侧栏"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"><rect x="2.5" y="4" width="19" height="16" rx="3"/><path d="M9 4v16m8-11-3 3 3 3"/></svg></button><script>if(document.documentElement.dataset.rail==='collapsed'){const b=document.currentScript.previousElementSibling;b.setAttribute('aria-expanded','false');b.setAttribute('aria-label',b.title=b.dataset.expand);}</script>
+  <div class="hl">
+  <a id="nav-reports" href="../../">今日</a>
+  <a id="nav-weekly" href="../../weekly/">周榜</a>
+  <a id="nav-deep-readings" href="../../deep-readings/" class="active">深度解读</a>
+  <a id="nav-timemachine" href="../../timemachine/">时光机</a>
+  </div>
+  <div class="hm">
+  <a class="rail-library" href="../../library/">我的</a>
+  <a class="kp" id="nav-search" href="../../search/" aria-label="搜索论文（⌘K）" title="搜索论文 · ⌘K"><svg class="kp-i" viewBox="0 0 24 24" width="15" height="15" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m20 20-4.6-4.6"/></svg><span class="rail-label">搜索</span></a>
+  <div class="pd-account">
+    <button type="button" data-login aria-haspopup="dialog"><svg width="16" height="16" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>登录</button>
+    <button type="button" id="pd-bell" hidden aria-label="消息通知" aria-controls="pd-notices" aria-expanded="false">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true">
+        <path d="M5 10a7 7 0 0 1 14 0c0 5 2 5 2 7H3c0-2 2-2 2-7ZM10 20q2 3 4 0"/></svg><small hidden></small></button>
+    <button type="button" id="pd-profile" hidden aria-expanded="false" aria-controls="pd-menu"><b></b><span></span></button>
+    <div id="pd-menu" hidden>
+    <div id="pd-identity"><b class="pd-avatar" aria-hidden="true"></b><div><strong></strong><small></small></div></div>
+    <hr>
+    <a id="pd-home" href="../../library/">个人主页</a>
+    <a href="../../settings/">设置</a>
+    <button type="button" id="pd-logout">退出登录</button></div>
+    <div id="pd-notices" hidden data-empty="暂无消息"
+      data-reply="回复了你在《{title}》的评论">
+      <div><strong>消息通知</strong><button type="button" id="pd-read-all">全部已读</button></div>
+      <div id="pd-messages" aria-live="polite"></div>
+    </div>
+    <script>(()=>{try{
+  const a=JSON.parse(localStorage.getItem("pd_auth_ui_v1"));
+  if(!a || typeof a.name!=="string" || !a.name.trim()) return;
+  const root=document.currentScript.parentElement, p=root.querySelector("#pd-profile"), b=p.querySelector("b");
+  p.querySelector("span").textContent=a.name;
+  b.textContent=Array.from(a.name)[0].toUpperCase();
+  if(typeof a.avatar_url==="string" && /^(?:https:\/\/|\/assets\/(?:accounts\/avatars|rx\/hoot)\/[\w-]+\.svg$|data:image\/(?:webp|jpeg|png);base64,)/i.test(a.avatar_url)){
+    const i=new Image();i.alt="";i.referrerPolicy="no-referrer";i.onerror=()=>i.remove();i.src=a.avatar_url;b.append(i);
+  }
+  root.querySelector("[data-login]").hidden=true;
+  p.hidden=root.querySelector("#pd-bell").hidden=false;
+}catch{}})()</script>
+  </div>
+  </div>
+</nav><div class="read-prog" aria-hidden="true"><i id="read-prog"></i></div></div></div>
+<nav class="mobile-nav" aria-label="主导航"><div class="mobile-tabs"><a data-tab="reports" href="../../"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 3h16v18H4z M8 7h8 M8 11h8 M8 15h5"/></svg>今日</a><a data-tab="weekly" href="../../weekly/"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 20v-8h4v8 M9 20V4h6v16 M15 9h4v11 M3 20h18"/></svg>周榜</a><a data-tab="timemachine" href="../../timemachine/"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 5v5h5 M3 10a9 9 0 1 1 2 8 M12 7v5l3 2"/></svg>时光机</a><a data-tab="library" href="../../library/"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M16 8a4 4 0 1 1-8 0 4 4 0 0 1 8 0 M4 21a8 7 0 0 1 16 0"/></svg>我的</a><span class="mobile-pill-indicator" aria-hidden="true"></span></div><button type="button" class="mobile-expand" aria-label="展开导航" inert><svg aria-hidden="true" viewBox="0 0 24 24"><path/></svg></button></nav><script type="speculationrules">{"prefetch":[{"source":"document","where":{"selector_matches":".mobile-nav a[data-tab]:not([aria-current],[data-departing]),.mobile-nav a[data-pending]"},"eagerness":"moderate"}]}</script>
+<main id="main">
+
+<div class="wrap">
+  <div class="pd-mobile-dock" inert data-deep-paper data-paper-id="arxiv:2612.44000" data-paper-title="Blocking Is Not Enough: Real-Time Item Filtering for Generative Recommendation" data-paper-url="https://arxiv.org/abs/2612.44000" data-paper-track="generative">
+    <button type="button" class="pd-save pd-dock-save" data-pd-bookmark data-toggle="bookmarks" data-off="收藏" data-on="已收藏" aria-label="收藏" title="收藏" aria-pressed="false"><svg class="pd-rx-hh" viewBox="8 0 53 57" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><g transform="translate(2 -6)"><path class="o c" d="M13 9.5 22.5 18.2C25.3 16.9 28.6 16.2 32 16.2S38.7 16.9 41.5 18.2L51 9.5 49 24.6C51 28 52 31.4 52 35.2 52 45 43 54 32 54S12 45 12 35.2C12 31.4 13 28 15 24.6Z" stroke-width="3"/><circle class="c" cx="24.3" cy="29" r="7"/><circle class="c" cx="39.7" cy="29" r="7"/><path d="M31.3 28.5Q32 27 32.7 28.5"/><circle class="f" cx="25" cy="29.6" r="4"/><circle class="f" cx="39" cy="29.6" r="4"/><circle class="h" cx="26.3" cy="28" r="1.5"/><circle class="h" cx="40.3" cy="28" r="1.5"/><ellipse class="bl" cx="19" cy="38" rx="3" ry="1.8"/><ellipse class="bl" cx="45" cy="38" rx="3" ry="1.8"/><path class="r" d="M29 36h6l-3 4Z"/><path class="bm" d="M24 41H40V61L32 55 24 61Z" stroke-width="2.2"/><path class="c" d="M13 41Q17 45 24 44C30 43 30 52 22 52Q14 52 13 41ZM51 41Q47 45 40 44C34 43 34 52 42 52Q50 52 51 41Z"/></g></svg><span class="pd-hoot-save-l">收藏</span></button>
+    <button type="button" aria-controls="pd-rx">互动</button>
+  </div>
+  <div class="rhead">
+    <div class="k">&#128214; <a class="k-home" href="../../deep-readings/">深度解读</a> · <a class="k-track" href="../../search/?track=generative">GENERATIVE</a></div>
+    <h1>生成式召回做实时库存过滤，加张购买份额表比单纯 Trie 树屏蔽高出三成召回</h1>
+    <div class="paper">Blocking Is Not Enough: Real-Time Item Filtering for Generative Recommendation</div><div class="by">Jie Li, Dudu Luo, Jiayang Niu, Ke Deng, Yongli Ren · arXiv 2612.44000 · 发表 2026-12-27</div>
+  </div>
+  <div class="rmeta pd-sh-has">
+    <span><b>32 分钟</b>阅读时长</span>
+    <span><b>12530</b>字</span>
+    <span><b>4.40</b>综合分</span>
+    <span class="pd-rk"><b>第 2 名</b><a href="../../2026-12-30/">12-30 Generative 日报</a></span>
+    <button type="button" class="pd-save pd-header" data-pd-bookmark data-toggle="bookmarks" data-off="收藏" data-on="已收藏" aria-label="收藏" title="收藏" aria-pressed="false"><svg class="pd-rx-hh" viewBox="8 0 53 57" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><g transform="translate(2 -6)"><path class="o c" d="M13 9.5 22.5 18.2C25.3 16.9 28.6 16.2 32 16.2S38.7 16.9 41.5 18.2L51 9.5 49 24.6C51 28 52 31.4 52 35.2 52 45 43 54 32 54S12 45 12 35.2C12 31.4 13 28 15 24.6Z" stroke-width="3"/><circle class="c" cx="24.3" cy="29" r="7"/><circle class="c" cx="39.7" cy="29" r="7"/><path d="M31.3 28.5Q32 27 32.7 28.5"/><circle class="f" cx="25" cy="29.6" r="4"/><circle class="f" cx="39" cy="29.6" r="4"/><circle class="h" cx="26.3" cy="28" r="1.5"/><circle class="h" cx="40.3" cy="28" r="1.5"/><ellipse class="bl" cx="19" cy="38" rx="3" ry="1.8"/><ellipse class="bl" cx="45" cy="38" rx="3" ry="1.8"/><path class="r" d="M29 36h6l-3 4Z"/><path class="bm" d="M24 41H40V61L32 55 24 61Z" stroke-width="2.2"/><path class="c" d="M13 41Q17 45 24 44C30 43 30 52 22 52Q14 52 13 41ZM51 41Q47 45 40 44C34 43 34 52 42 52Q50 52 51 41Z"/></g></svg><span class="pd-hoot-save-l">收藏</span></button><button type="button" class="pd-sh-cell" data-pd-share="menu" aria-haspopup="dialog" aria-expanded="false" aria-label="分享这篇深度解读"><b><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="m7 8 5-5 5 5"/><path d="M5 13v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6"/></svg></b>分享</button>
+  </div>
+  <div class="rbody">
+    <nav class="toc" id="toc" aria-label="目录"><h6>目录 CONTENTS</h6><div class="toc-links"><a href="#s1"><i>1</i><span>一、不改模型先止血：在 Beam Search 里加一张静态份额表</span></a><a href="#s2"><i>2</i><span>二、静态表的天花板：文本相似的商品，未必是同一批人在买</span></a><a href="#s3"><i>3</i><span>三、BADGER 怎么工作：从整体架构到码本、解码头与三步检索</span></a><a href="#s4"><i>4</i><span>四、离线效果、耗时与消融拆解</span></a><a href="#s5"><i>5</i><span>五、放到真实召回链路里看：对比辅助排序模型与三条失效边界</span></a><a href="#s6"><i>6</i><span>小结：给线上生成式召回系统的参考路径</span></a></div></nav>
+    <button type="button" class="toc-open" aria-label="目录" title="目录" aria-haspopup="dialog" aria-controls="toc-sheet" hidden>
+      <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" stroke="currentColor" stroke-width="1.5" stroke-linecap="round">
+        <path d="M1 3h1m3 0h10M1 8h1m3 0h10M1 13h1m3 0h8"/>
+      </svg><span>目录</span></button>
+    <dialog id="toc-sheet" aria-label="目录">
+      <header>
+        <button type="button" aria-label="关闭">×</button>
+      </header>
+      <nav aria-label="目录"></nav>
+    </dialog>
+    <article class="long deep-read-article" id="article">
+      <details class="toc-m"><summary>目录 · 6 节</summary><a href="#s1"><i>1</i><span>一、不改模型先止血：在 Beam Search 里加一张静态份额表</span></a><a href="#s2"><i>2</i><span>二、静态表的天花板：文本相似的商品，未必是同一批人在买</span></a><a href="#s3"><i>3</i><span>三、BADGER 怎么工作：从整体架构到码本、解码头与三步检索</span></a><a href="#s4"><i>4</i><span>四、离线效果、耗时与消融拆解</span></a><a href="#s5"><i>5</i><span>五、放到真实召回链路里看：对比辅助排序模型与三条失效边界</span></a><a href="#s6"><i>6</i><span>小结：给线上生成式召回系统的参考路径</span></a></details>
+      <div class="r-narrow"><svg class="radar" width="180" height="180" viewBox="0 0 180 180" role="img" aria-label="五维评分：Relevance 5，Novelty 4，Practical 4，Evidence 4，Timely 5"><polygon class="rg" points="90.0,62.8 115.87,81.59 105.99,112.01 74.01,112.01 64.13,81.59"/><polygon class="rg" points="90.0,49.2 128.8,77.39 113.98,123.01 66.02,123.01 51.2,77.39"/><polygon class="rg" points="90.0,35.6 141.74,73.19 121.98,134.01 58.02,134.01 38.26,73.19"/><polygon class="rg" points="90.0,22.0 154.67,68.99 129.97,145.01 50.03,145.01 25.33,68.99"/><polygon class="rp" points="90.0,22.0 141.74,73.19 121.98,134.01 58.02,134.01 25.33,68.99"/><text x="90.0" y="10.04" text-anchor="middle">相关 5</text><text x="168.9" y="67.36" text-anchor="middle">新颖 4</text><text x="138.76" y="160.12" text-anchor="middle">实用 4</text><text x="41.24" y="160.12" text-anchor="middle">证据 4</text><text x="11.1" y="67.36" text-anchor="middle">时效 5</text></svg><div class="r-links"><div class="apps"><h6>出现于报告</h6><a href="../../2026-12-30/#dr-arxiv-2612-44000">2026-12-30 · Generative #2 (4.40)</a></div><a class="btn" href="https://arxiv.org/abs/2612.44000" target="_blank" rel="noopener">阅读原文 · arXiv &#8599;</a><div class="pd-shC" data-pd-place="top" role="group" aria-label="分享这篇深度解读"><h6>分享 SHARE<img class="pd-mk pd-mk-card" src="../../mascot/hoot-reading.svg?v=620063ea95" alt="" aria-hidden="true" width="34" height="34" decoding="async" loading="lazy" data-no-lightbox /></h6><div class="pd-shC-r"><button type="button" class="pd-shC-th" data-pd-share="poster" aria-label="生成分享图"><span class="pd-shC-bar"></span><span class="pd-shC-ti">生成式召回做实时库存过滤，加张购买份额表比单纯 Trie 树屏蔽高出三成召回</span><span class="pd-shC-ln"></span><svg viewBox="0 0 29 29" shape-rendering="crispEdges" aria-hidden="true"><path d="M0 0h1v1h-1zM1 0h1v1h-1zM2 0h1v1h-1zM3 0h1v1h-1zM4 0h1v1h-1zM5 0h1v1h-1zM6 0h1v1h-1zM8 0h1v1h-1zM14 0h1v1h-1zM17 0h1v1h-1zM18 0h1v1h-1zM22 0h1v1h-1zM23 0h1v1h-1zM24 0h1v1h-1zM25 0h1v1h-1zM26 0h1v1h-1zM27 0h1v1h-1zM28 0h1v1h-1zM0 1h1v1h-1zM6 1h1v1h-1zM9 1h1v1h-1zM16 1h1v1h-1zM19 1h1v1h-1zM22 1h1v1h-1zM28 1h1v1h-1zM0 2h1v1h-1zM2 2h1v1h-1zM3 2h1v1h-1zM4 2h1v1h-1zM6 2h1v1h-1zM11 2h1v1h-1zM12 2h1v1h-1zM13 2h1v1h-1zM17 2h1v1h-1zM18 2h1v1h-1zM19 2h1v1h-1zM20 2h1v1h-1zM22 2h1v1h-1zM24 2h1v1h-1zM25 2h1v1h-1zM26 2h1v1h-1zM28 2h1v1h-1zM0 3h1v1h-1zM2 3h1v1h-1zM3 3h1v1h-1zM4 3h1v1h-1zM6 3h1v1h-1zM8 3h1v1h-1zM9 3h1v1h-1zM10 3h1v1h-1zM14 3h1v1h-1zM16 3h1v1h-1zM19 3h1v1h-1zM22 3h1v1h-1zM24 3h1v1h-1zM25 3h1v1h-1zM26 3h1v1h-1zM28 3h1v1h-1zM0 4h1v1h-1zM2 4h1v1h-1zM3 4h1v1h-1zM4 4h1v1h-1zM6 4h1v1h-1zM8 4h1v1h-1zM9 4h1v1h-1zM12 4h1v1h-1zM13 4h1v1h-1zM14 4h1v1h-1zM15 4h1v1h-1zM17 4h1v1h-1zM18 4h1v1h-1zM22 4h1v1h-1zM24 4h1v1h-1zM25 4h1v1h-1zM26 4h1v1h-1zM28 4h1v1h-1zM0 5h1v1h-1zM6 5h1v1h-1zM8 5h1v1h-1zM11 5h1v1h-1zM13 5h1v1h-1zM14 5h1v1h-1zM16 5h1v1h-1zM17 5h1v1h-1zM19 5h1v1h-1zM22 5h1v1h-1zM28 5h1v1h-1zM0 6h1v1h-1zM1 6h1v1h-1zM2 6h1v1h-1zM3 6h1v1h-1zM4 6h1v1h-1zM5 6h1v1h-1zM6 6h1v1h-1zM8 6h1v1h-1zM10 6h1v1h-1zM12 6h1v1h-1zM14 6h1v1h-1zM16 6h1v1h-1zM18 6h1v1h-1zM20 6h1v1h-1zM22 6h1v1h-1zM23 6h1v1h-1zM24 6h1v1h-1zM25 6h1v1h-1zM26 6h1v1h-1zM27 6h1v1h-1zM28 6h1v1h-1zM8 7h1v1h-1zM10 7h1v1h-1zM14 7h1v1h-1zM15 7h1v1h-1zM17 7h1v1h-1zM18 7h1v1h-1zM19 7h1v1h-1zM0 8h1v1h-1zM4 8h1v1h-1zM6 8h1v1h-1zM7 8h1v1h-1zM8 8h1v1h-1zM9 8h1v1h-1zM10 8h1v1h-1zM11 8h1v1h-1zM12 8h1v1h-1zM13 8h1v1h-1zM14 8h1v1h-1zM17 8h1v1h-1zM19 8h1v1h-1zM20 8h1v1h-1zM21 8h1v1h-1zM22 8h1v1h-1zM23 8h1v1h-1zM24 8h1v1h-1zM25 8h1v1h-1zM28 8h1v1h-1zM0 9h1v1h-1zM3 9h1v1h-1zM9 9h1v1h-1zM11 9h1v1h-1zM12 9h1v1h-1zM15 9h1v1h-1zM16 9h1v1h-1zM21 9h1v1h-1zM22 9h1v1h-1zM23 9h1v1h-1zM24 9h1v1h-1zM25 9h1v1h-1zM26 9h1v1h-1zM27 9h1v1h-1zM28 9h1v1h-1zM0 10h1v1h-1zM4 10h1v1h-1zM5 10h1v1h-1zM6 10h1v1h-1zM7 10h1v1h-1zM9 10h1v1h-1zM12 10h1v1h-1zM13 10h1v1h-1zM14 10h1v1h-1zM15 10h1v1h-1zM17 10h1v1h-1zM21 10h1v1h-1zM22 10h1v1h-1zM28 10h1v1h-1zM0 11h1v1h-1zM2 11h1v1h-1zM3 11h1v1h-1zM4 11h1v1h-1zM9 11h1v1h-1zM11 11h1v1h-1zM13 11h1v1h-1zM15 11h1v1h-1zM16 11h1v1h-1zM17 11h1v1h-1zM19 11h1v1h-1zM20 11h1v1h-1zM21 11h1v1h-1zM25 11h1v1h-1zM27 11h1v1h-1zM28 11h1v1h-1zM0 12h1v1h-1zM1 12h1v1h-1zM2 12h1v1h-1zM3 12h1v1h-1zM6 12h1v1h-1zM8 12h1v1h-1zM9 12h1v1h-1zM11 12h1v1h-1zM13 12h1v1h-1zM15 12h1v1h-1zM17 12h1v1h-1zM20 12h1v1h-1zM27 12h1v1h-1zM0 13h1v1h-1zM1 13h1v1h-1zM3 13h1v1h-1zM7 13h1v1h-1zM8 13h1v1h-1zM9 13h1v1h-1zM11 13h1v1h-1zM12 13h1v1h-1zM13 13h1v1h-1zM14 13h1v1h-1zM15 13h1v1h-1zM16 13h1v1h-1zM18 13h1v1h-1zM20 13h1v1h-1zM22 13h1v1h-1zM23 13h1v1h-1zM24 13h1v1h-1zM25 13h1v1h-1zM26 13h1v1h-1zM27 13h1v1h-1zM28 13h1v1h-1zM0 14h1v1h-1zM4 14h1v1h-1zM6 14h1v1h-1zM8 14h1v1h-1zM10 14h1v1h-1zM12 14h1v1h-1zM15 14h1v1h-1zM16 14h1v1h-1zM17 14h1v1h-1zM20 14h1v1h-1zM23 14h1v1h-1zM25 14h1v1h-1zM26 14h1v1h-1zM28 14h1v1h-1zM1 15h1v1h-1zM2 15h1v1h-1zM4 15h1v1h-1zM7 15h1v1h-1zM9 15h1v1h-1zM10 15h1v1h-1zM11 15h1v1h-1zM14 15h1v1h-1zM16 15h1v1h-1zM17 15h1v1h-1zM18 15h1v1h-1zM22 15h1v1h-1zM23 15h1v1h-1zM27 15h1v1h-1zM28 15h1v1h-1zM0 16h1v1h-1zM2 16h1v1h-1zM3 16h1v1h-1zM5 16h1v1h-1zM6 16h1v1h-1zM8 16h1v1h-1zM9 16h1v1h-1zM10 16h1v1h-1zM12 16h1v1h-1zM13 16h1v1h-1zM14 16h1v1h-1zM16 16h1v1h-1zM17 16h1v1h-1zM21 16h1v1h-1zM23 16h1v1h-1zM27 16h1v1h-1zM0 17h1v1h-1zM1 17h1v1h-1zM2 17h1v1h-1zM3 17h1v1h-1zM7 17h1v1h-1zM10 17h1v1h-1zM15 17h1v1h-1zM16 17h1v1h-1zM22 17h1v1h-1zM23 17h1v1h-1zM24 17h1v1h-1zM25 17h1v1h-1zM27 17h1v1h-1zM28 17h1v1h-1zM4 18h1v1h-1zM6 18h1v1h-1zM7 18h1v1h-1zM9 18h1v1h-1zM10 18h1v1h-1zM12 18h1v1h-1zM13 18h1v1h-1zM14 18h1v1h-1zM15 18h1v1h-1zM16 18h1v1h-1zM17 18h1v1h-1zM22 18h1v1h-1zM26 18h1v1h-1zM28 18h1v1h-1zM2 19h1v1h-1zM5 19h1v1h-1zM8 19h1v1h-1zM9 19h1v1h-1zM11 19h1v1h-1zM13 19h1v1h-1zM15 19h1v1h-1zM17 19h1v1h-1zM20 19h1v1h-1zM21 19h1v1h-1zM22 19h1v1h-1zM23 19h1v1h-1zM27 19h1v1h-1zM28 19h1v1h-1zM0 20h1v1h-1zM1 20h1v1h-1zM2 20h1v1h-1zM4 20h1v1h-1zM5 20h1v1h-1zM6 20h1v1h-1zM8 20h1v1h-1zM12 20h1v1h-1zM13 20h1v1h-1zM16 20h1v1h-1zM17 20h1v1h-1zM20 20h1v1h-1zM21 20h1v1h-1zM22 20h1v1h-1zM23 20h1v1h-1zM24 20h1v1h-1zM25 20h1v1h-1zM28 20h1v1h-1zM8 21h1v1h-1zM10 21h1v1h-1zM11 21h1v1h-1zM12 21h1v1h-1zM13 21h1v1h-1zM14 21h1v1h-1zM15 21h1v1h-1zM16 21h1v1h-1zM18 21h1v1h-1zM19 21h1v1h-1zM20 21h1v1h-1zM24 21h1v1h-1zM28 21h1v1h-1zM0 22h1v1h-1zM1 22h1v1h-1zM2 22h1v1h-1zM3 22h1v1h-1zM4 22h1v1h-1zM5 22h1v1h-1zM6 22h1v1h-1zM8 22h1v1h-1zM10 22h1v1h-1zM11 22h1v1h-1zM15 22h1v1h-1zM17 22h1v1h-1zM18 22h1v1h-1zM19 22h1v1h-1zM20 22h1v1h-1zM22 22h1v1h-1zM24 22h1v1h-1zM25 22h1v1h-1zM26 22h1v1h-1zM28 22h1v1h-1zM0 23h1v1h-1zM6 23h1v1h-1zM12 23h1v1h-1zM14 23h1v1h-1zM17 23h1v1h-1zM18 23h1v1h-1zM19 23h1v1h-1zM20 23h1v1h-1zM24 23h1v1h-1zM27 23h1v1h-1zM28 23h1v1h-1zM0 24h1v1h-1zM2 24h1v1h-1zM3 24h1v1h-1zM4 24h1v1h-1zM6 24h1v1h-1zM8 24h1v1h-1zM9 24h1v1h-1zM10 24h1v1h-1zM11 24h1v1h-1zM12 24h1v1h-1zM13 24h1v1h-1zM14 24h1v1h-1zM15 24h1v1h-1zM17 24h1v1h-1zM19 24h1v1h-1zM20 24h1v1h-1zM21 24h1v1h-1zM22 24h1v1h-1zM23 24h1v1h-1zM24 24h1v1h-1zM25 24h1v1h-1zM27 24h1v1h-1zM0 25h1v1h-1zM2 25h1v1h-1zM3 25h1v1h-1zM4 25h1v1h-1zM6 25h1v1h-1zM10 25h1v1h-1zM11 25h1v1h-1zM13 25h1v1h-1zM15 25h1v1h-1zM20 25h1v1h-1zM21 25h1v1h-1zM28 25h1v1h-1zM0 26h1v1h-1zM2 26h1v1h-1zM3 26h1v1h-1zM4 26h1v1h-1zM6 26h1v1h-1zM9 26h1v1h-1zM12 26h1v1h-1zM15 26h1v1h-1zM20 26h1v1h-1zM21 26h1v1h-1zM25 26h1v1h-1zM26 26h1v1h-1zM27 26h1v1h-1zM28 26h1v1h-1zM0 27h1v1h-1zM6 27h1v1h-1zM11 27h1v1h-1zM12 27h1v1h-1zM14 27h1v1h-1zM16 27h1v1h-1zM17 27h1v1h-1zM20 27h1v1h-1zM21 27h1v1h-1zM22 27h1v1h-1zM23 27h1v1h-1zM25 27h1v1h-1zM27 27h1v1h-1zM28 27h1v1h-1zM0 28h1v1h-1zM1 28h1v1h-1zM2 28h1v1h-1zM3 28h1v1h-1zM4 28h1v1h-1zM5 28h1v1h-1zM6 28h1v1h-1zM8 28h1v1h-1zM9 28h1v1h-1zM10 28h1v1h-1zM13 28h1v1h-1zM14 28h1v1h-1zM16 28h1v1h-1zM17 28h1v1h-1zM20 28h1v1h-1zM21 28h1v1h-1zM24 28h1v1h-1zM27 28h1v1h-1z" fill="currentColor"/></svg></button><div class="pd-shC-t"><b>分享图</b><small>标题、结论和二维码</small><button type="button" class="pd-shC-go" data-pd-share="poster"><svg class="pd-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="9" cy="9" r="1.8"/><path d="m21 15-4.5-4.5L7 20"/></svg>生成分享图</button></div></div><div class="pd-shC-f"><button type="button" data-pd-share="copy"><svg class="pd-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.07 0l3-3a5 5 0 0 0-7.07-7.07l-1.5 1.5"/><path d="M14 11a5 5 0 0 0-7.07 0l-3 3a5 5 0 0 0 7.07 7.07l1.5-1.5"/></svg>复制链接</button><i></i><button type="button" data-pd-share="wechat" aria-haspopup="dialog" aria-expanded="false"><svg class="pd-ic" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M9.1 4C5.2 4 2 6.6 2 9.9c0 1.9 1.1 3.6 2.8 4.7l-.7 2.1 2.5-1.3c.8.2 1.6.3 2.5.3h.5a5.3 5.3 0 0 1-.2-1.4c0-3.2 3.1-5.8 6.9-5.8h.5C16 5.7 12.9 4 9.1 4Zm-2.4 3.2a.9.9 0 1 1 0 1.8.9.9 0 0 1 0-1.8Zm4.8 0a.9.9 0 1 1 0 1.8.9.9 0 0 1 0-1.8Z"/><path d="M22 14.3c0-2.7-2.7-4.9-6-4.9s-6 2.2-6 4.9 2.7 4.9 6 4.9c.7 0 1.4-.1 2-.3l2 1.1-.5-1.8c1.5-.9 2.5-2.3 2.5-3.9Zm-8-.9a.75.75 0 1 1 0-1.5.75.75 0 0 1 0 1.5Zm4 0a.75.75 0 1 1 0-1.5.75.75 0 0 1 0 1.5Z"/></svg>微信</button></div></div></div></div>
+      <p>在做基于 Semantic ID（简称 SID）的生成式召回时，线上推理通常走一套比较标准的流程：先把用户的历史行为序列送进编码器，再用解码器配合 Beam Search，沿着所有合法 SID 构成的前缀树（Trie）逐位生成下一件商品的编码。</p>
+<p>这套流程在离线评估里跑得很顺，一到电商、本地生活这类真实业务里，就会遇到一个绕不开的问题：<strong>每次请求能展示的商品集合都在实时变化。</strong> 某件爆品刚售罄、某家门店打烊了、用户勾选了价格区间，或者部分商品临时下架——这些过滤条件在模型训练时都看不到，只有请求到达的瞬间才知道。</p>
+<p>目前工业界已上线系统的常规做法是「前缀树屏蔽（Blocking）」。比如 RoutingTrie、GRACE（实时广告生成式召回加速引擎）、LEGIT（实时资格门控前缀树解码）等工程方案，核心都是在 Beam Search 的每一步检查某个前缀节点下是否还有可用商品：如果节点下已经没有可展示的商品，就把这条分支剪掉；只要还剩哪怕一件可用商品，这条分支就保留下来。不同系统的差别主要在于怎么把「判空」做得更快，分支的打分逻辑本身并没有改。</p>
+<p><strong>问题恰恰出在「保留下来的分支怎么打分」上。</strong></p>
+<p>在自回归生成模型里，一个前缀节点的概率等于它下面所有商品的概率之和：<br><span class="katex-display"><span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.13889em;">P</span><span class="mopen">(</span><span class="mord mathnormal">n</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">∣</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal">u</span><span class="mclose">)</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:2.355em;vertical-align:-1.305em;"></span><span class="mop op-limits"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:1.05em;"><span style="top:-1.8723em;margin-left:0em;"><span class="pstrut" style="height:3.05em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mathnormal mtight">i</span><span class="mrel mtight">∈</span><span class="mord mathnormal mtight">n</span></span></span></span><span style="top:-3.05em;"><span class="pstrut" style="height:3.05em;"></span><span><span class="mop op-symbol large-op">∑</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:1.305em;"><span></span></span></span></span></span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord mathnormal" style="margin-right:0.13889em;">P</span><span class="mopen">(</span><span class="mord mathnormal">i</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">∣</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal">u</span><span class="mclose">)</span></span></span></span></span><br>常规屏蔽虽然保证最后返回的都是可用商品，但保留下来的前缀仍然带着不可用商品的概率在参与 Beam 竞争。举个简单的示意场景：某个前缀下挂着一件占了 99% 概率的爆款，外加一件几乎没人买的长尾商品。爆款刚卖光，因为那件长尾商品还在库，这个前缀不会被剪掉，它依然顶着接近原本满分的高分占住一个 Beam 名额，把另一条真正藏着高概率可用商品的分支挤出 Beam——而在 Beam Search 里，前缀一旦被淘汰就再也回不来了。</p>
+<p>这种搜索损失有多大？在 Amazon Sports 数据集上，给已部署的 TIGER 模型加上 90% 随机下架过滤，Beam 20 的常规屏蔽只能拿到 <strong>7.00%</strong> 的 Recall@10；而用<strong>同一个模型</strong>做近似穷举搜索（在相同过滤条件下找到全库精确 Top 结果的 97%–99.5%），Recall@10 可以达到 <strong>9.79%</strong>。模型本身并没有变差，接近三成的可达召回纯属在 Beam Search 阶段被耗在了空心分支上。</p>
+<p>近期一篇题为 <em>Blocking Is Not Enough: Real-Time Item Filtering for Generative Recommendation</em>（arXiv:2612.44000）的论文，系统拆解了这个问题。作者先给出了一个<strong>无需重训、直接挂在现有 Semantic ID 上</strong>的「历史购买份额表」方案，用极低成本收回了大部分搜索损失；随后又指出单靠查表在现有码本上的天花板，提出了一套面向实时过滤重新设计的 Semantic ID 与双解码头架构 BADGER（屏蔽感知的生成式推荐编码架构，Blocking-Aware Digits for GEnerative Recommendation）。</p>
+<hr>
+<h2 id="s1">一、不改模型先止血：在 Beam Search 里加一张静态份额表</h2>
+<p>如果要从根源上给每个保留前缀算准确的可用概率，理论上只需要把该前缀下所有不可用商品的概率减去，或者直接用模型算每个可用商品的条件概率。但在工业级商品库里这根本跑不动——论文测算，在 Amazon Sports（15.6 万商品）上，单次请求要拿精确结果平均需要计算约 <strong>42,000 个解码器位置</strong>。</p>
+<p>作者换了一个非常轻量的思路：<strong>给每个商品存一个与用户无关的静态权重 <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal">m</span><span class="mopen">(</span><span class="mord mathnormal">i</span><span class="mclose">)</span></span></span></span>，用它在训练集里的历史购买次数（加 0.1 平滑，保证未售出商品留有一点份额）来近似商品在所属分支里的占比。</strong></p>
+<p>对任意前缀节点 <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.4306em;"></span><span class="mord mathnormal">n</span></span></span></span>，其下商品 <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6595em;"></span><span class="mord mathnormal">i</span></span></span></span> 的组内份额定义为：<br><span class="katex-display"><span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord"><span class="mord mathnormal">s</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.1514em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">n</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mopen">(</span><span class="mord mathnormal">i</span><span class="mclose">)</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:2.5488em;vertical-align:-1.1218em;"></span><span class="mord"><span class="mopen nulldelimiter"></span><span class="mfrac"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:1.427em;"><span style="top:-2.314em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mop"><span class="mop op-symbol small-op" style="position:relative;top:0em;">∑</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.162em;"><span style="top:-2.4003em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mathnormal mtight" style="margin-right:0.05724em;">j</span><span class="mrel mtight">∈</span><span class="mord mathnormal mtight">n</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.4358em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord mathnormal">m</span><span class="mopen">(</span><span class="mord mathnormal" style="margin-right:0.05724em;">j</span><span class="mclose">)</span></span></span><span style="top:-3.23em;"><span class="pstrut" style="height:3em;"></span><span class="frac-line" style="border-bottom-width:0.04em;"></span></span><span style="top:-3.677em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord mathnormal">m</span><span class="mopen">(</span><span class="mord mathnormal">i</span><span class="mclose">)</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:1.1218em;"><span></span></span></span></span></span><span class="mclose nulldelimiter"></span></span></span></span></span></span><br>于是，在解码到达前缀 <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.4306em;"></span><span class="mord mathnormal">n</span></span></span></span> 时，模型不再直接拿整个前缀的原始概率 <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.13889em;">P</span><span class="mopen">(</span><span class="mord mathnormal">n</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">∣</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal">u</span><span class="mclose">)</span></span></span></span> 去排 Beam，而是先看当前可用集合 <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathcal">A</span></span></span></span> 里，这个分支下「份额最高的那件可用商品」能拿多少估计分：<br><span class="katex-display"><span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord text"><span class="mord">score</span></span><span class="mopen">(</span><span class="mord mathnormal">n</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">∣</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal">u</span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord mathcal">A</span><span class="mclose">)</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1.5217em;vertical-align:-0.7717em;"></span><span class="mop op-limits"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.4306em;"><span style="top:-2.3557em;margin-left:0em;"><span class="pstrut" style="height:3em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mathnormal mtight">i</span><span class="mrel mtight">∈</span><span class="mord mathnormal mtight">n</span><span class="mbin mtight">∩</span><span class="mord mathcal mtight">A</span></span></span></span><span style="top:-3em;"><span class="pstrut" style="height:3em;"></span><span><span class="mop">max</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.7717em;"><span></span></span></span></span></span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord mathnormal" style="margin-right:0.13889em;">P</span><span class="mopen">(</span><span class="mord mathnormal">n</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">∣</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal">u</span><span class="mclose">)</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">⋅</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord"><span class="mord mathnormal">s</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.1514em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">n</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mopen">(</span><span class="mord mathnormal">i</span><span class="mclose">)</span></span></span></span></span><br>这个改动在工程上非常干净，有几个直接的好处：</p>
+<ul>
+<li><strong>零训练成本</strong>：不需要重训生成式模型，也不需要改动线上已有的 Semantic ID。</li>
+<li><strong>任意过滤通用</strong>：份额表本身完全不知道过滤条件，每次请求的可用集合 <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathcal">A</span></span></span></span> 只决定查表时读哪些条目，无论是库存、价格、营业时间还是临时下架，同一张表都能直接生效。</li>
+<li><strong>极低额外开销</strong>：全库每个商品只需存一个浮点数，论文实测在常规屏蔽基础上叠加查表，延迟增加不超过 <strong>0.4 ms</strong>。</li>
+</ul>
+<p>效果怎么样？测试覆盖六个单解码器底座：TIGER、P5-CID、LETTER（文本与行为对齐底座）、SEATER（平衡树结构底座）、ETEGRec 与 TIGER-SAS。在 90% 随机下架的严苛条件下，仅在现有 Semantic ID 上加上这张静态份额表，这六个底座的 Recall@10 就平均提升了 <strong>10%–23%</strong>。这说明哪怕不改模型权重，仅靠查表修正分支打分也能收回大量搜索损失。具体到已部署的 TIGER 模型，在 Amazon Sports、Yelp 和 Amazon Toys 三个数据集上，90% 下架时的 Recall@10 提升了 <strong>28%–38%</strong>（例如 Sports 从 7.00% 提到 9.62%，已经非常接近 9.79% 的近似穷举参照），全场景基本恢复到了原模型近似穷举参照的 <strong>94%–100%</strong>。</p>
+<p>不过，不同底座能捞回来的幅度差别很大：在 90% 下架时，基于文本或共购关系建码本的 TIGER、P5-CID、LETTER 提升高达 <strong>8%–49%</strong>；而基于行为向量建码本的 SEATER、ETEGRec、TIGER-SAS 提升只有 <strong>3%–11%</strong>。原因后面还会进一步拆解。</p>
+<hr>
+<h2 id="s2">二、静态表的天花板：文本相似的商品，未必是同一批人在买</h2>
+<p>既然一张免训练的静态表已经能让 TIGER 达到近似穷举参照的 98%，为什么还要费劲重新做码本、再挂一个新的解码头？</p>
+<p>论文在 Amazon Sports 的文本码本里挑出了一个真实的分组，把问题说得很透彻：</p>
+<div class="tbl"><table><thead><tr><th>同一文本分组内的商品</th><th>全局购买份额（表）</th><th>用户 1（模型预测）</th><th>用户 2（模型预测）</th><th>用户 3（模型预测）</th></tr></thead><tbody><tr><td>Mylar 男士急救毯</td><td class="num">78%</td><td class="num">2%</td><td class="num">1%</td><td class="num">100%</td></tr><tr><td>Swiss Safe 急救毯</td><td class="num">21%</td><td class="num">98%</td><td class="num">99%</td><td class="num">0%</td></tr><tr><td>Stansport 急救帐篷</td><td class="num">1%</td><td class="num">0%</td><td class="num">0%</td><td class="num">0%</td></tr></tbody></table></div>
+<p>因为这两款急救毯的商品描述高度相似，按文本向量量化后自然分进了同一个语义分组。全局销量上，第一款占了 78%，第二款占了 21%，但在最想买这个分组的 300 位用户里，有 228 位对第一款给出了超过 95% 的概率，另外 33 位几乎只买第二款——这说明组内偏好其实是两极分化的。</p>
+<p>没有任何一个全局共享的静态比例，能同时对这两类用户都准确，这在现有码本上带来了两个直接局限：</p>
+<ol>
+<li><strong>最后一位 ID 必须继续让模型解码</strong>：因为组内选哪件依然高度依赖用户偏好，没法直接读表截断。对 4 位 Semantic ID、Beam 20 的模型来说，完整解码依然要跑 <strong>61 个解码器位置</strong>（1 + 3×20）。</li>
+<li><strong>效果受限于原模型本身</strong>：查表只是修补了搜索误差，无法突破原有码本和解码头的表达能力。</li>
+</ol>
+<p>作者把这件事写成了两个简洁的理论结论。设随机用户 <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.10903em;">U</span></span></span></span> 在模型下的下一个目标商品为 <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.07847em;">I</span></span></span></span>，其所属分组为 <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal">G</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.03588em;">g</span><span class="mopen">(</span><span class="mord mathnormal" style="margin-right:0.07847em;">I</span><span class="mclose">)</span></span></span></span>。对于任意一张组内静态份额表 <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal">t</span><span class="mopen">(</span><span class="mord">⋅</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">∣</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.03588em;">g</span><span class="mclose">)</span></span></span></span>，用「分组概率 × 静态份额」去近似真实分布的期望 KL 散度可以精确拆成两项：<br><span class="katex-display"><span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1.2em;vertical-align:-0.35em;"></span><span class="mord"><span class="mord mathbb">E</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3283em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight" style="margin-right:0.10903em;">U</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord"><span class="mord mathrm">KL</span></span><span class="mord"><span class="delimsizing size1">(</span></span><span class="mord mathnormal" style="margin-right:0.13889em;">P</span><span class="mopen">(</span><span class="mord mathnormal" style="margin-right:0.07847em;">I</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">∣</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.10903em;">U</span><span class="mclose">)</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">∥</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.13889em;">P</span><span class="mopen">(</span><span class="mord mathnormal">G</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">∣</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.10903em;">U</span><span class="mclose">)</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord mathnormal">t</span><span class="mopen">(</span><span class="mord mathnormal" style="margin-right:0.07847em;">I</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">∣</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1.2em;vertical-align:-0.35em;"></span><span class="mord mathnormal">G</span><span class="mclose">)</span><span class="mord"><span class="delimsizing size1">)</span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:2.3263em;vertical-align:-1.5763em;"></span><span class="mord munder"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.75em;"><span style="top:-1.4237em;"><span class="pstrut" style="height:3em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord cjk_fallback mtight">组内残留的用户信息</span></span></span></span></span><span style="top:-3em;"><span class="pstrut" style="height:3em;"></span><span class="mord munder"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.75em;"><span class="svg-align" style="top:-2.102em;"><span class="pstrut" style="height:3em;"></span><span class="stretchy" style="height:0.548em;min-width:1.6em;"><span class="brace-left" style="height:0.548em;"><svg xmlns="http://www.w3.org/2000/svg" width="400em" height="0.548em" viewBox="0 0 400000 548" preserveAspectRatio="xMinYMin slice"><path d="M0 6l6-6h17c12.688 0 19.313.3 20 1 4 4 7.313 8.3 10 13
+ 35.313 51.3 80.813 93.8 136.5 127.5 55.688 33.7 117.188 55.8 184.5 66.5.688
+ 0 2 .3 4 1 18.688 2.7 76 4.3 172 5h399450v120H429l-6-1c-124.688-8-235-61.7
+-331-161C60.687 138.7 32.312 99.3 7 54L0 41V6z"/></svg></span><span class="brace-center" style="height:0.548em;"><svg xmlns="http://www.w3.org/2000/svg" width="400em" height="0.548em" viewBox="0 0 400000 548" preserveAspectRatio="xMidYMin slice"><path d="M199572 214
+c100.7 8.3 195.3 44 280 108 55.3 42 101.7 93 139 153l9 14c2.7-4 5.7-8.7 9-14
+ 53.3-86.7 123.7-153 211-199 66.7-36 137.3-56.3 212-62h199568v120H200432c-178.3
+ 11.7-311.7 78.3-403 201-6 8-9.7 12-11 12-.7.7-6.7 1-18 1s-17.3-.3-18-1c-1.3 0
+-5-4-11-12-44.7-59.3-101.3-106.3-170-141s-145.3-54.3-229-60H0V214z"/></svg></span><span class="brace-right" style="height:0.548em;"><svg xmlns="http://www.w3.org/2000/svg" width="400em" height="0.548em" viewBox="0 0 400000 548" preserveAspectRatio="xMaxYMin slice"><path d="M399994 0l6 6v35l-6 11c-56 104-135.3 181.3-238 232-57.3
+ 28.7-117 45-179 50H-300V214h399897c43.3-7 81-15 113-26 100.7-33 179.7-91 237
+-174 2.7-5 6-9 10-13 .7-1 7.3-1 20-1h17z"/></svg></span></span></span><span style="top:-3em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.07847em;">I</span><span class="mopen">(</span><span class="mord mathnormal" style="margin-right:0.10903em;">U</span><span class="mpunct">;</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord mathnormal" style="margin-right:0.07847em;">I</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">∣</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mord mathnormal">G</span><span class="mclose">)</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.898em;"><span></span></span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:1.5763em;"><span></span></span></span></span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:2.5263em;vertical-align:-1.6763em;"></span><span class="mord munder"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.85em;"><span style="top:-1.3237em;"><span class="pstrut" style="height:3em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord cjk_fallback mtight">份额表与模型平均分布的偏差</span></span></span></span></span><span style="top:-3em;"><span class="pstrut" style="height:3em;"></span><span class="mord munder"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.85em;"><span class="svg-align" style="top:-2.002em;"><span class="pstrut" style="height:3em;"></span><span class="stretchy" style="height:0.548em;min-width:1.6em;"><span class="brace-left" style="height:0.548em;"><svg xmlns="http://www.w3.org/2000/svg" width="400em" height="0.548em" viewBox="0 0 400000 548" preserveAspectRatio="xMinYMin slice"><path d="M0 6l6-6h17c12.688 0 19.313.3 20 1 4 4 7.313 8.3 10 13
+ 35.313 51.3 80.813 93.8 136.5 127.5 55.688 33.7 117.188 55.8 184.5 66.5.688
+ 0 2 .3 4 1 18.688 2.7 76 4.3 172 5h399450v120H429l-6-1c-124.688-8-235-61.7
+-331-161C60.687 138.7 32.312 99.3 7 54L0 41V6z"/></svg></span><span class="brace-center" style="height:0.548em;"><svg xmlns="http://www.w3.org/2000/svg" width="400em" height="0.548em" viewBox="0 0 400000 548" preserveAspectRatio="xMidYMin slice"><path d="M199572 214
+c100.7 8.3 195.3 44 280 108 55.3 42 101.7 93 139 153l9 14c2.7-4 5.7-8.7 9-14
+ 53.3-86.7 123.7-153 211-199 66.7-36 137.3-56.3 212-62h199568v120H200432c-178.3
+ 11.7-311.7 78.3-403 201-6 8-9.7 12-11 12-.7.7-6.7 1-18 1s-17.3-.3-18-1c-1.3 0
+-5-4-11-12-44.7-59.3-101.3-106.3-170-141s-145.3-54.3-229-60H0V214z"/></svg></span><span class="brace-right" style="height:0.548em;"><svg xmlns="http://www.w3.org/2000/svg" width="400em" height="0.548em" viewBox="0 0 400000 548" preserveAspectRatio="xMaxYMin slice"><path d="M399994 0l6 6v35l-6 11c-56 104-135.3 181.3-238 232-57.3
+ 28.7-117 45-179 50H-300V214h399897c43.3-7 81-15 113-26 100.7-33 179.7-91 237
+-174 2.7-5 6-9 10-13 .7-1 7.3-1 20-1h17z"/></svg></span></span></span><span style="top:-3em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord"><span class="mord mathbb">E</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3283em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">G</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord"><span class="mord mathrm">KL</span></span><span class="mord"><span class="delimsizing size1">(</span></span><span class="mord mathnormal" style="margin-right:0.13889em;">P</span><span class="mopen">(</span><span class="mord mathnormal" style="margin-right:0.07847em;">I</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">∣</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mord mathnormal">G</span><span class="mclose">)</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">∥</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mord mathnormal">t</span><span class="mopen">(</span><span class="mord mathnormal" style="margin-right:0.07847em;">I</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">∣</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mord mathnormal">G</span><span class="mclose">)</span><span class="mord"><span class="delimsizing size1">)</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.998em;"><span></span></span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:1.6763em;"><span></span></span></span></span></span></span></span></span></span><br>这个拆解很有启发意义：</p>
+<ul>
+<li><strong>第二项</strong>取决于份额表准不准。理论上最优的表是模型自身的组内平均预测 <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.13889em;">P</span><span class="mopen">(</span><span class="mord mathnormal" style="margin-right:0.07847em;">I</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">∣</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal">G</span><span class="mclose">)</span></span></span></span>，但论文实验发现直接用历史购买计数，在真实下一跳购买指标上至少和模型平均预测一样好，而且不需要跑推理。</li>
+<li><strong>第一项 <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.07847em;">I</span><span class="mopen">(</span><span class="mord mathnormal" style="margin-right:0.10903em;">U</span><span class="mpunct">;</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord mathnormal" style="margin-right:0.07847em;">I</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">∣</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal">G</span><span class="mclose">)</span></span></span></span> 完全与表无关，只取决于码本怎么分组。</strong> 它衡量的是：既然已经知道了用户要买分组 <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal">G</span></span></span></span>，还需要多少关于「这个用户是谁」的信息，才能决定组内买哪一件商品。</li>
+</ul>
+<p>论文在已部署 TIGER 上用 3,000 个未参与建树的用户测了这个量：现有文本码本的组内残留用户信息 <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.07847em;">I</span><span class="mopen">(</span><span class="mord mathnormal" style="margin-right:0.10903em;">U</span><span class="mpunct">;</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord mathnormal" style="margin-right:0.07847em;">I</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">∣</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal">G</span><span class="mclose">)</span></span></span></span> 高达 <strong>0.103–0.133 nats</strong>（纳特，以自然对数为底的信息量单位，数值越大说明组内商品越依赖个体偏好）；这意味着如果强行跳过最后一位直接读表，返回结果与模型精确 Top-10 的重合度只有 <strong>67%–74%</strong>，一旦热门商品售罄更是掉到 <strong>43%–47%</strong>。</p>
+<p>换句话说，过去大家构建 Semantic ID，目标都是把文本相似、或者向量接近的商品聚在一起，从来没有要求过「同一组里的商品应该被同一批人喜欢」。BADGER 的核心想法，就是把码本的构建目标反过来——<strong>专门为静态份额表设计一套 Semantic ID。</strong></p>
+<hr>
+<h2 id="s3">三、BADGER 怎么工作：从整体架构到码本、解码头与三步检索</h2>
+<p>为了不干扰线上已经跑稳的生成式召回主干，BADGER 采取了「冻结原编码器 + 外挂第二解码头 + 实时查表打分」的增量改造方式。下图展示了 BADGER 挂载在已部署生成式推荐系统上的完整数据流：</p>
+<figure class="dr-fig"><img data-fig="1" src="../../figs/2026-12-30/generative/2612.44000/hf1.png" alt="BADGER 架构总览" loading="lazy" decoding="async"><figcaption>BADGER 架构总览</figcaption></figure><p><em>图 1：BADGER 在已部署生成式推荐系统上的整体架构。灰色部分保持原有冻结编码器与主解码头不变；蓝色部分为新增的过滤专用解码头、静态份额表与实时打分模块。</em></p>
+<p>对照图 1 中的几个分块，整个线上链路非常清晰：</p>
+<ol>
+<li><strong>灰色原有链路（不动线上主干）</strong>：用户历史行为（<code>user history (existing IDs)</code>）依然以原有 Semantic ID 的形式输入已经部署的编码器（<code>deployed encoder (frozen)</code>），编码器参数完全冻结。对于<strong>不带过滤条件</strong>的请求，流量可以继续走原有的主解码头（<code>existing head</code>），输出与改动前逐比特一致，方便在线上分流量灰度验证。</li>
+<li><strong>蓝色第二解码头（<code>second head</code>）</strong>：同构的轻量解码器，直接读取冻结编码器的隐状态，但不再预测原来的 3 到 6 位 Semantic ID，而是只预测新码本的前两位——<strong>类别（class）</strong> 和 <strong>分组（group）</strong>，输出概率 <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.13889em;">P</span><span class="mopen">(</span><span class="mord mathnormal">c</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">∣</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal">u</span><span class="mclose">)</span></span></span></span> 和 <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.13889em;">P</span><span class="mopen">(</span><span class="mord mathnormal" style="margin-right:0.03588em;">g</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">∣</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal">u</span><span class="mclose">)</span></span></span></span>。</li>
+<li><strong>蓝色份额表与实时过滤器（<code>filter A</code> → <code>share table s(i)</code>）</strong>：每次请求携带的实时过滤条件 <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathcal">A</span></span></span></span>（库存、价格区间、营业时间、下架清单等）直接作用在由历史购买计数生成的份额表 <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal">s</span><span class="mopen">(</span><span class="mord mathnormal">i</span><span class="mclose">)</span></span></span></span> 上，只在当前可用商品集合内查表。</li>
+<li><strong>蓝色实时打分输出（<code>score of an item</code>）</strong>：将第二解码头给出的分组概率 <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.13889em;">P</span><span class="mopen">(</span><span class="mord mathnormal" style="margin-right:0.03588em;">g</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">∣</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal">u</span><span class="mclose">)</span></span></span></span> 与组内份额 <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1.0361em;vertical-align:-0.2861em;"></span><span class="mord"><span class="mord mathnormal">s</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.1514em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight" style="margin-right:0.03588em;">g</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.2861em;"><span></span></span></span></span></span></span><span class="mopen">(</span><span class="mord mathnormal">i</span><span class="mclose">)</span></span></span></span> 相乘，仅对 <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6986em;vertical-align:-0.0391em;"></span><span class="mord mathnormal">i</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">∈</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathcal">A</span></span></span></span> 的可用商品打分排序，直接输出最终的 Top-<span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.07153em;">K</span></span></span></span> 列表。<strong>新码本的第三位（商品编号）完全不经过神经网络解码。</strong></li>
+</ol>
+<p>下面拆开看这套系统背后最关键的三个设计细节。</p>
+<h3>1. 怎么建一套「适合查表」的码本？</h3>
+<p>由于分组 <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal">G</span></span></span></span> 是商品 <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.07847em;">I</span></span></span></span> 的确定性函数，前面提到的组内残留用户信息 <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.07847em;">I</span><span class="mopen">(</span><span class="mord mathnormal" style="margin-right:0.10903em;">U</span><span class="mpunct">;</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord mathnormal" style="margin-right:0.07847em;">I</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">∣</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal">G</span><span class="mclose">)</span></span></span></span> 可以等价改写成对全库商品的聚类代价：<br><span class="katex-display"><span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.07847em;">I</span><span class="mopen">(</span><span class="mord mathnormal" style="margin-right:0.10903em;">U</span><span class="mpunct">;</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord mathnormal" style="margin-right:0.07847em;">I</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">∣</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal">G</span><span class="mclose">)</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:2.3717em;vertical-align:-1.3217em;"></span><span class="mop op-limits"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:1.05em;"><span style="top:-1.8557em;margin-left:0em;"><span class="pstrut" style="height:3.05em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mathnormal mtight">i</span><span class="mrel mtight">∈</span><span class="mord mathcal mtight" style="margin-right:0.07382em;">I</span></span></span></span><span style="top:-3.05em;"><span class="pstrut" style="height:3.05em;"></span><span><span class="mop op-symbol large-op">∑</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:1.3217em;"><span></span></span></span></span></span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord mathnormal" style="margin-right:0.13889em;">P</span><span class="mopen">(</span><span class="mord mathnormal">i</span><span class="mclose">)</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord"><span class="mord mathrm">KL</span></span><span class="mord"><span class="delimsizing size1">(</span></span><span class="mord mathnormal" style="margin-right:0.13889em;">P</span><span class="mopen">(</span><span class="mord mathnormal" style="margin-right:0.10903em;">U</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">∣</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal">i</span><span class="mclose">)</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">∥</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.13889em;">P</span><span class="mopen">(</span><span class="mord mathnormal" style="margin-right:0.10903em;">U</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">∣</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1.2em;vertical-align:-0.35em;"></span><span class="mord mathnormal" style="margin-right:0.03588em;">g</span><span class="mopen">(</span><span class="mord mathnormal">i</span><span class="mclose">))</span><span class="mord"><span class="delimsizing size1">)</span></span></span></span></span></span><br>这里的 <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.13889em;">P</span><span class="mopen">(</span><span class="mord mathnormal" style="margin-right:0.10903em;">U</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">∣</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal">i</span><span class="mclose">)</span></span></span></span> 表示<strong>「哪些用户想要商品 <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6595em;"></span><span class="mord mathnormal">i</span></span></span></span>」的分布</strong>。如果两件商品面对的是同一批用户，它们的 <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.13889em;">P</span><span class="mopen">(</span><span class="mord mathnormal" style="margin-right:0.10903em;">U</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">∣</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal">i</span><span class="mclose">)</span></span></span></span> 分布接近，合并进同一组几乎不增加 KL 代价；至于其中一件销量是另一件的十倍，这完全没关系——销量倍率交给份额表去记就行。拿前面的急救毯例子来说，在 BADGER 建出的新码本里，那两款受众分化的急救毯会被拆进不同的分组，把「选哪款」的决定权还给解码头，而不是硬塞给份额表。</p>
+<p>具体建树过程很快，不需要修改原模型：</p>
+<ul>
+<li><strong>采预测分布</strong>：拿已部署的底座模型在 10,000 条非测试集用户序列上跑一遍推理，拿到全库商品的预测概率 <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.13889em;">P</span><span class="mopen">(</span><span class="mord mathnormal">i</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">∣</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal">u</span><span class="mclose">)</span></span></span></span>（每个底座都基于自己的预测建专属码本）。</li>
+<li><strong>构图与贪心凝聚</strong>：用 <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.13889em;">P</span><span class="mopen">(</span><span class="mord mathnormal" style="margin-right:0.10903em;">U</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">∣</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal">i</span><span class="mclose">)</span></span></span></span> 之间的巴氏系数（Bhattacharyya coefficient）衡量商品受众相似度，给每件商品连出 20 个最近邻构成稀疏图。从单品出发，反复合并图中相连、且使 <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.07847em;">I</span><span class="mopen">(</span><span class="mord mathnormal" style="margin-right:0.10903em;">U</span><span class="mpunct">;</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord mathnormal" style="margin-right:0.07847em;">I</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">∣</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal">G</span><span class="mclose">)</span></span></span></span> 增幅最小的两个簇（经典凝聚信息瓶颈 / 基于类别的语言模型思路）。在 10.9 万到 16.2 万规模的商品库上，单张 GPU <strong>不到 1 分钟</strong>就能建成一棵覆盖全库的合并树。</li>
+<li><strong>两道自动切分规则（不拿 Recall 调超参）</strong>：在同一棵树上切两刀，天然形成嵌套的两级编码：</li>
+</ul>
+<p>  - <strong>细切定分组（第 2 位）</strong>：选能保留 <strong>99.5%</strong> 互信息 <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.07847em;">I</span><span class="mopen">(</span><span class="mord mathnormal" style="margin-right:0.10903em;">U</span><span class="mpunct">;</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord mathnormal" style="margin-right:0.07847em;">I</span><span class="mclose">)</span></span></span></span> 的最少分组数。组太少会把用户差异推给份额表，组太多会增加解码头负担。<br>  - <strong>粗切定类别（第 1 位）</strong>：在另外 3,000 条留出序列上测试，选在 Beam 20 下依然能覆盖原模型精确 Top-10 列表 <strong>99.5%</strong> 的最大类别数。类太多会让第一步 Beam Search 丢掉候选。<br>  - 因为切分完全由底座预测分布和目录结构自动决定，最终不同底座和数据集切出的粒度差异很大，涵盖 <strong>53–357 个类别</strong>与 <strong>4,978–131,341 个分组</strong>（例如 TIGER 在 Amazon Sports 上是 90 类、42,792 组，在 Yelp 上是 163 类、16,381 组）；分组内的商品按历史销量编号作为第 3 位，仅为了保证 ID 唯一。</p>
+<ul>
+<li><strong>跨类对齐分组编号</strong>：树切完后，每个类别内部给分组分配的局部编号是任意的，但解码头在不同类别间共享第二位 Token 的词表参数（TIGER 原论文也正是因此避开了层次 <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6944em;"></span><span class="mord mathnormal" style="margin-right:0.03148em;">k</span></span></span></span>-means）。作者利用底座已有的商品向量，在共享原型和类内最优一对一匹配之间交替迭代，让不同类别下相同的第 2 位编号尽量对应「相对类均值相似的偏移方向」。</li>
+</ul>
+<p>建成之后，回到前面那个诊断指标（未训练第二解码头、直接在原 TIGER 上测）：BADGER 码本的 <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.07847em;">I</span><span class="mopen">(</span><span class="mord mathnormal" style="margin-right:0.10903em;">U</span><span class="mpunct">;</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord mathnormal" style="margin-right:0.07847em;">I</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">∣</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal">G</span><span class="mclose">)</span></span></span></span> 从 0.103–0.133 nats 骤降到 <strong>0.007–0.013 nats</strong>（缩小了 <strong>8 到 17 倍</strong>），说明组内残留的用户差异已被大幅剥离；因此跳过最后一位直接查表时，与原模型精确 Top-10 的重合度升至 <strong>89%–94%</strong>，热门售罄场景也从 43%–47% 提到了 <strong>66%–80%</strong>。</p>
+<h3>2. 冻结编码器训练第二解码头</h3>
+<p>第二解码头沿用原解码器结构（在 TIGER 上仅 <strong>1.7M–2.4M</strong> 参数），维度匹配的权重直接从原解码器热启动。</p>
+<p>有两个容易误解的点值得明确：</p>
+<ul>
+<li><strong>训练时完全不加任何过滤器</strong>：依然用和原模型完全相同的历史购买日志，对新码本的前两位做标准交叉熵训练。</li>
+<li><strong>不做知识蒸馏</strong>：原模型的预测概率 <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.13889em;">P</span><span class="mopen">(</span><span class="mord mathnormal">i</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">∣</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal">u</span><span class="mclose">)</span></span></span></span> <strong>只用于前面建码本的树</strong>，并不作为第二解码头的软标签；第二解码头直接拟合真实的下一跳购买记录。</li>
+</ul>
+<h3>3. 线上三步过滤检索：解码步数砍到固定 <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">1</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.05017em;">B</span></span></span></span></h3>
+<p>当带有可用集合 <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathcal">A</span></span></span></span> 的请求进来时，检索分三步走：</p>
+<ol>
+<li><strong>选类别（1 个解码器位置）</strong>：第二解码头算所有类别的概率 <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.13889em;">P</span><span class="mopen">(</span><span class="mord mathnormal">c</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">∣</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal">u</span><span class="mclose">)</span></span></span></span>。对所有可用商品 <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6986em;vertical-align:-0.0391em;"></span><span class="mord mathnormal">i</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">∈</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathcal">A</span></span></span></span> 算粗估分 <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.13889em;">P</span><span class="mopen">(</span><span class="mord mathnormal">c</span><span class="mopen">(</span><span class="mord mathnormal">i</span><span class="mclose">)</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">∣</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal">u</span><span class="mclose">)</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">⋅</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1.1052em;vertical-align:-0.3552em;"></span><span class="mord"><span class="mord mathnormal">s</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3448em;"><span style="top:-2.5198em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mathnormal mtight">c</span><span class="mopen mtight">(</span><span class="mord mathnormal mtight">i</span><span class="mclose mtight">)</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.3552em;"><span></span></span></span></span></span></span><span class="mopen">(</span><span class="mord mathnormal">i</span><span class="mclose">)</span></span></span></span>，挑出包含 Top-<span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.07153em;">K</span></span></span></span> 最高分可用商品数量最多的 <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.05017em;">B</span></span></span></span> 个类别（平票按类内最高分商品排）。</li>
+<li><strong>算分组（<span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.05017em;">B</span></span></span></span> 个解码器位置）</strong>：只对保留下来的这 <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.05017em;">B</span></span></span></span> 个类别，跑解码头算出它们下面所有分组的概率 <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.13889em;">P</span><span class="mopen">(</span><span class="mord mathnormal" style="margin-right:0.03588em;">g</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">∣</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal">u</span><span class="mclose">)</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.13889em;">P</span><span class="mopen">(</span><span class="mord mathnormal">c</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">∣</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal">u</span><span class="mclose">)</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord mathnormal" style="margin-right:0.13889em;">P</span><span class="mopen">(</span><span class="mord mathnormal" style="margin-right:0.03588em;">g</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">∣</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal">c</span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord mathnormal">u</span><span class="mclose">)</span></span></span></span>。</li>
+<li><strong>查表出词（0 个解码器位置）</strong>：对这 <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.05017em;">B</span></span></span></span> 个类别里的所有可用商品，计算最终得分 <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.13889em;">P</span><span class="mopen">(</span><span class="mord mathnormal" style="margin-right:0.03588em;">g</span><span class="mopen">(</span><span class="mord mathnormal">i</span><span class="mclose">)</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">∣</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal">u</span><span class="mclose">)</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">⋅</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1.1052em;vertical-align:-0.3552em;"></span><span class="mord"><span class="mord mathnormal">s</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3448em;"><span style="top:-2.5198em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mathnormal mtight" style="margin-right:0.03588em;">g</span><span class="mopen mtight">(</span><span class="mord mathnormal mtight">i</span><span class="mclose mtight">)</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.3552em;"><span></span></span></span></span></span></span><span class="mopen">(</span><span class="mord mathnormal">i</span><span class="mclose">)</span></span></span></span>，直接取 Top-<span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.07153em;">K</span></span></span></span> 返回。</li>
+</ol>
+<p>因为原本 <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal">L</span></span></span></span> 位 Semantic ID 的完整 Beam Search 需要评估 <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">1</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mopen">(</span><span class="mord mathnormal">L</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">1</span><span class="mclose">)</span><span class="mord mathnormal" style="margin-right:0.05017em;">B</span></span></span></span> 个解码器位置，Beam 20 时 3 到 6 位编码需要 <strong>41 到 101 个位置</strong>（其中 4 位 TIGER 是 61 个）；而 BADGER 把最后一位交给份额表，只需要固定的 <strong><span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">1</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.05017em;">B</span></span></span></span></strong> 个位置，Beam 20 时恒定为 <strong>21 个位置</strong>，意味着对 4 位 TIGER 约减少了三分之二的解码步数。</p>
+<p>这套三步流程在明确条件下也具备精确检索保证。假设第一步保留的类别数满足 <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8193em;vertical-align:-0.136em;"></span><span class="mord mathnormal" style="margin-right:0.05017em;">B</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">≥</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.07153em;">K</span></span></span></span>，且在类别和分组两级上，所有可用商品的静态份额 <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord"><span class="mord mathnormal">s</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.1514em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">n</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mopen">(</span><span class="mord mathnormal">i</span><span class="mclose">)</span></span></span></span> 都精确等于模型的真实条件概率 <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.13889em;">P</span><span class="mopen">(</span><span class="mord mathnormal">i</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">∣</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal">n</span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord mathnormal">u</span><span class="mclose">)</span></span></span></span>。论文证明，在这一理想条件下，两步解码配合查表在<strong>任意过滤集合 <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathcal">A</span></span></span></span></strong> 下都不会漏掉候选类别，可直接返回模型精确的 Top-<span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.07153em;">K</span></span></span></span> 列表，无需解码最后一位。即便两级份额表与真实条件概率之间存在不超过 <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.4306em;"></span><span class="mord mathnormal">ε</span></span></span></span> 的对数偏差，返回的第 <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.854em;vertical-align:-0.1944em;"></span><span class="mord mathnormal" style="margin-right:0.05724em;">j</span></span></span></span> 件商品概率也仍有明确下界，至少达到精确第 <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.854em;vertical-align:-0.1944em;"></span><span class="mord mathnormal" style="margin-right:0.05724em;">j</span></span></span></span> 名概率的 <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8141em;"></span><span class="mord"><span class="mord mathnormal">e</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8141em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight">−</span><span class="mord mtight">4</span><span class="mord mathnormal mtight">ε</span></span></span></span></span></span></span></span></span></span></span></span> 倍。</p>
+<hr>
+<h2 id="s4">四、离线效果、耗时与消融拆解</h2>
+<p>论文用统一代码库复现了 <strong>7 个</strong>主流生成式推荐底座，在 Amazon Sports（41 万用户、15.6 万商品）、Amazon Toys（43 万用户、16.2 万商品）和 Yelp（27 万用户、10.9 万商品）三个十万级目录上做公平对比。之所以选这三个目录，是因为它们能让评测更贴近真实商品库规模。离线评测统一覆盖 <strong>20,000 个测试用户</strong>，采用 Beam 20 评 Top-10、Beam 50 评 Top-50，且所有模型训练时均未见过过滤器。</p>
+<h3>1. 五种常规过滤：全面领先，且不是「把 Beam 加宽」能替代的</h3>
+<p>先看五种基础过滤条件：无过滤（None）、随机下架 50%、随机下架 90%、头部 5% 爆品售罄（Hot），以及按用户历史价格带过滤（Price，电商）/ 按营业时间过滤（Open，Yelp）。</p>
+<figure class="dr-fig"><img data-fig="1" src="../../figs/2026-12-30/generative/2612.44000/hf2.png" alt="五种过滤条件下相对常规屏蔽的提升" loading="lazy" decoding="async"><figcaption>五种过滤条件下相对常规屏蔽的提升</figcaption></figure><p><em>图 2：五种过滤条件下相对常规屏蔽（Blocking）的收益百分比。上图为 Beam 20 下的 Recall@10 提升，下图为 Beam 50 下的 Recall@50 提升。橙色空心圆代表直接在原 Semantic ID 上加份额表（免训练），蓝色实心点代表完整 BADGER，横线与数字为六个单解码器底座的均值。</em></p>
+<p>从图 2 可以读出几个很清晰的规律：</p>
+<ul>
+<li><strong>稳定性高</strong>：在六个单解码器底座 × 3 数据集 × 5 过滤条件共 <strong>90 个设置</strong>中，BADGER 的 Recall@10 <strong>全部 90 次</strong>高于常规屏蔽（79 次统计显著），<strong>87 次</strong>高于原 ID 加份额表（69 次显著）；即便扩展到 Recall/NDCG @5/10/20/50 全部 720 个设置，BADGER 也赢了常规屏蔽 716 次且从未显著落后，说明这一收益并非依赖特定底座或单一指标。</li>
+<li><strong>过滤越狠，收益越大</strong>：因为高比例下架会让空心分支更严重地挤占 Beam，六个底座平均下来，无过滤时 Recall@10 相对常规屏蔽提升 <strong>8%–21%</strong>，50% 下架时提升 <strong>11%–23%</strong>，90% 下架时拉大到 <strong>17%–33%</strong>，热门 5% 售罄时在 Toys 上均值最高冲到 <strong>40%</strong>；Recall@50 在 Sports 的 90% 下架与热门售罄下均值也均超过 <strong>40%</strong>。</li>
+<li><strong>两层收益的占比不同</strong>：因为「原 ID + 份额表」只改搜索不改模型，它的提升占比直接度量了「搜索修复」的贡献。在 90% 随机下架时，<strong>53%–69%</strong> 的总收益来自搜索修复；而在无过滤、价格区间、营业门店这些场景下，搜索修复只占 <strong>5%–27%</strong>，其余大部分收益来自「新码本 + 第二解码头」本身带来的预测改进（无过滤时六个底座平均仍高于常规屏蔽 8%–21%，且在后文消融中，仅把同结构第二解码头的原有 ID 换成 BADGER 码本也在 46/50 个设置里拉升了 Recall@10）。在 TIGER 上，BADGER 也在 11/15 个设置里显著超过了原 TIGER 近似穷举的实测 Recall（90% 下架时超出 5%–10%）。</li>
+</ul>
+<p>做线上系统的同学肯定会问两个很现实的问题：<strong>能不能直接把常规屏蔽的 Beam 加宽？或者把底座模型做大？</strong></p>
+<p>论文专门测了这两条路：</p>
+<ul>
+<li><strong>把常规屏蔽的 Beam 从 20 扩到 50</strong>：Recall@10 在 90% 下架时能涨 10%–18%，大概追平「Beam 20 + 份额表」（44/90 胜负参半），但 TIGER 的解码器位置会暴涨到 <strong>151 个</strong>。即便这样，Beam 20（21 个位置）的 BADGER 依然在 <strong>86/90</strong> 个设置里胜过 Beam 50 的常规屏蔽（平均高 6%–34%），batch 64 耗时从 9.4 ms 降到 4.7 ms（Sports）和 8.6 ms 降到 3.2 ms（Yelp）。</li>
+<li><strong>把底座参数放大 4 倍</strong>：在 Yelp 上把 TIGER 从 3.1M 扩宽到 12.1M 参数，大模型的常规屏蔽确实比小模型强 19%–35%，但依然修不好搜索误差——在 90% 下架时，<strong>3.1M 小模型 + 静态份额表（17.23%）反超了 12.1M 大模型 + 常规屏蔽（15.92%）</strong>，说明单纯靠扩模型规模解决不了空心分支问题；而在 12.1M 大模型上叠加 BADGER，还能在此基础上再涨 13%–34%。</li>
+</ul>
+<h3>2. 六种更严苛的真实过滤：哪些过滤真正会打伤常规屏蔽？</h3>
+<p>为了检验不同业务过滤逻辑下的表现差异，作者又补充了六种贴近真实线上页面的过滤场景：全库仅 1% 在库、限定子品类（Sports）/ 附近 5 公里营业门店（Yelp）、仅 90 天内新品、刷新去重（剔除另一套系统刚曝光过的 50 条）、头部 20% 售罄，以及仅保留热度靠后的 50% 长尾商品。</p>
+<figure class="dr-fig"><img data-fig="1" src="../../figs/2026-12-30/generative/2612.44000/hf3.png" alt="六种更严苛过滤条件下的 Recall@50 提升" loading="lazy" decoding="async"><figcaption>六种更严苛过滤条件下的 Recall@50 提升</figcaption></figure><p><em>图 3：六种更严苛过滤条件下，六个单解码器底座在 Beam 50 时的平均 Recall@50 相对常规屏蔽的提升百分比（橙条为原 ID 加份额表，蓝条与数字为 BADGER）。</em></p>
+<p>图 3 揭示了一个很实用的线上判断依据：<strong>常规屏蔽的失分程度，强烈取决于过滤条件是否砍掉了模型原本重仓的头部商品。</strong></p>
+<ul>
+<li>在「1% 极低在库」「头部 20% 售罄」「后半长尾」这类场景下，因为热门商品被大规模抹掉、常规屏蔽的 Beam 严重拥堵，单靠静态份额表（橙条）就能拉回约 20% 的 Recall@50，完整 BADGER 在 Yelp 头部 20% 售罄和后半长尾下更是分别拉升 <strong>38%</strong> 和 <strong>34%</strong>。</li>
+<li>而在「同品类」「附近 5 公里」「价格区间」「营业门店」这类与商品热度关联较弱的过滤下，常规屏蔽本身损失不大（橙条仅 3%–7%），此时 BADGER 依然有 4%–14% 的提升，但更多来自新码本和解码头本身的预测增益。</li>
+</ul>
+<h3>3. 消融拆解：新码本与第二解码头各自的贡献</h3>
+<p>工程落地时很怕一种假象：多训一个头相当于重新初始化跑了一遍，会不会换谁的码本都能涨？论文对此做了严格拆解——把完全一样的第二解码头，分别训在<strong>原有 Semantic ID</strong>（允许它完整解码最后一位，并配合份额表搜索）和 <strong>BADGER 新码本</strong>上：</p>
+<ul>
+<li><strong>在 TIGER 以外的五个底座上</strong>（P5-CID、LETTER、SEATER、ETEGRec、TIGER-SAS）：在原有 Semantic ID 上重训同一个第二解码头，相对原头加份额表平均收益几乎为零（<strong>-0.1%</strong>）；换成 BADGER 码本后，在 <strong>46/50</strong> 个设置里显著拉升 Recall@10（Sports 平均 <strong>+13.5%</strong>，Yelp 平均 <strong>+5.5%</strong>），同时解码器位置从 41–101 降到 21，说明这些底座的增量收益主要来自新码本而非重训。</li>
+<li><strong>在 TIGER 上情况略有不同</strong>：在这组消融里，论文取原 4 位 TIGER 文本码本的前两位再加组内商品编号，构成同为 3 位的文本码本对照。它配上第二解码头本身就带来了不少增益（Sports +3.6%、Yelp +9.2%），换成 BADGER 码本再额外增加 +1.2% 和 +3.7%。如果要求该文本码本也像 BADGER 一样跳过最后一位直接读表，它会大幅落后 <strong>7%–13%</strong>（热门售罄下落后 <strong>18%–19%</strong>）。即便放开让这个 3 位文本码本完整解码最后一位，解码位置翻近一倍（41 vs 21），它在 Sports 和 Yelp 上依然落后 1%–5%，在 Toys 90% 下架和热门售罄下落后 9%–15%。</li>
+<li><strong>其他设计项影响较小</strong>：用手工设簇数的 KL <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6944em;"></span><span class="mord mathnormal" style="margin-right:0.03148em;">k</span></span></span></span>-means 代替凝聚合并树、或者取消跨类分组编号对齐，通常只差 0%–2%；用模型自身平均预测代替历史购买计数做份额表，不但没有更好，在部分场景反而略差 1%–6%。</li>
+</ul>
+<h3>4. 线上延迟与计算预算</h3>
+<p>单卡无其他负载下测 TIGER（编码器耗时约 1 ms，下文解码时间未含编码器）：</p>
+<div class="tbl"><table><thead><tr><th>场景（TIGER）</th><th>常规屏蔽（Blocking）</th><th>BADGER</th><th>备注</th></tr></thead><tbody><tr><td>单条请求，Beam 20（Sports）</td><td class="num">4.3 ms</td><td><strong>2.2 ms</strong></td><td>含编码器整体快 1.6 倍</td></tr><tr><td>Batch 64，Beam 20（Sports / Yelp）</td><td>6.4 ms / 5.5 ms</td><td><strong>4.7 ms / 3.2 ms</strong></td><td>含编码器整体快 1.3–1.5 倍</td></tr><tr><td>Batch 64，Beam 50（Sports / Yelp）</td><td>9.4 ms / 8.6 ms</td><td><strong>5.6 ms / 4.0 ms</strong></td><td>—</td></tr></tbody></table></div>
+<p>有一个细节论文讲得很实在：<strong>在 4 位 TIGER 上，解码器位置减少到约三分之一（21 vs 61），为什么延迟没有降到三分之一？</strong> 因为第一步选出的每个类别下面可能挂着大量分组（Sports 上单个类别最多有 1,309 个组，Yelp 最多 356 个），第二步需要把保留类别下的所有分组全部打一遍分。</p>
+<p>作为对照，论文还估算了精确认证解码方法 SIDECAR（基于分支定界保证找到精确 Top-10）在过滤下的计算量。因为分支定界必须展开所有概率高于第 10 件可用商品的前缀，一旦热门或大量商品失效，搜索树就会急剧膨胀。在 Sports 上，它需要展开的前缀中位数从无过滤的 <strong>105 个</strong>涨到 90% 下架时的 <strong>236 个</strong>，热门售罄时更升至 <strong>392 个</strong>（Yelp 从 86 涨到 114 和 204）。相比之下，BADGER 无论过滤多严苛都恒定只需 <strong>21 个</strong>解码器位置，意味着长尾延迟可控得多。</p>
+<hr>
+<h2 id="s5">五、放到真实召回链路里看：对比辅助排序模型与三条失效边界</h2>
+<p>如果只看前面几节，容易觉得 BADGER 全面占优。但这篇论文很值得读的一点，是作者把 <strong>ISD（Item-Supported Decoding）、全库打分的序列模型 SASRec，以及 BADGER 明显失效的场景</strong> 全都摊开测了一遍，这对判断能不能往自己业务迁非常有帮助。</p>
+<h3>1. 对比 ISD 与全库序列召回（SASRec）</h3>
+<p>ISD 是最接近的免重训思路：引入第二个排序器，先给当前用户挑出 50 个最可能喜欢的可用商品，再用它们的排名去给解码过程中的前缀撑腰，避免好前缀被 Beam 淘汰。作者把 ISD 扩展到实时过滤，分别测了两个版本：</p>
+<ul>
+<li><strong>ISD + 共购统计（不加第二个神经网络）</strong>：在短列表（Recall@10）上，尤其在 Amazon Toys 以及 Sports 热门售罄时，ISD 反而比 BADGER 强。作者查了订单时间间隔，发现 <strong>Toys 有 32% 的测试购买发生在上一单的 24 小时之内</strong>（Sports 和 Yelp 为 25%），共购统计非常擅长抓「买了 A 紧接着买配套 B」的即时关联——单靠共购统计就能在 Toys 当天复购里拿 8.4% Recall@10，但在隔天之后的购买里骤降到 1.0%。而静态份额表只记全局销量，不知道两件商品谁跟着谁买。一旦把列表放宽到 <strong>Recall@50</strong>（或只看隔天后的购买），BADGER 就在 <strong>63/90</strong>（跨天购买为 <strong>80/90</strong>）个设置里赢过 ISD，且不需要按用户实时排序可用商品。</li>
+<li><strong>ISD + SASRec / 纯 SASRec</strong>：论文非常坦诚地给出了一组可能让生成式召回从业者冷静下来的数字——在这个十万级目录规模下，<strong>单跑一个 14M–21M 参数、对全库可用商品算内积的 SASRec，在 Recall@10（81/90）和 Recall@50（66/90）上都超过了 BADGER</strong>（即便把 TIGER 放大到 12.1M 参数，纯 SASRec 在 Yelp 上依然高 6%–26%）。作者明确界定了本文的定位：如果你的目录规模和算力允许直接跑全库向量打分模型，或者能外挂一套 SASRec 做 ISD，那效果确实更强；BADGER 解决的是<strong>「线上已经部署了生成式召回、又不想再养一套全库打分模型」</strong>时的过滤提效问题。</li>
+<li><strong>两者也能叠加</strong>：把 ISD 放进 BADGER 的搜索框架里（依然只用 21 个解码位置），Recall@50 相比在原 Semantic ID 上跑 ISD，配共购统计在 <strong>90/90</strong> 个设置里都更高，配 SASRec 在 <strong>84/90</strong> 个设置里更高（平均多出 4%），说明 BADGER 的码本与搜索框架能与辅助排序器叠加生效。</li>
+</ul>
+<h3>2. 论文实测的三条明确边界</h3>
+<p>在考虑向自己业务迁移之前，论文报告了三个 BADGER 帮不上忙、甚至会掉点的场景：</p>
+<p>第一类是双解码头或行为码本底座本身损失极小的场景，以第七个底座 EAGER（行为与语义协同的双流生成式推荐底座）为例。它拥有行为码本和文本码本两个解码头，且每组最多 3 件商品，常规屏蔽在随机下架下已经保留了 <strong>98%–100%</strong> 的可达 Recall@10。此时根本没有多少搜索误差可修，BADGER 在 11/15 个设置里与常规屏蔽无显著差异，90% 下架时在 Sports 和 Toys 上反而下降 <strong>3%–4%</strong>。作者进一步拆分实验发现，关键原因并不在于双解码头或分组小，而在于<strong>码本来源</strong>：单拿一个网络测试，行为向量建出的码本在 90% 下架常规屏蔽下能保住 <strong>95%–100%</strong> 的可达召回，而文本码本只能保住 <strong>71%–76%</strong>。对于 EAGER 这类底座，日常不需要换头，只在头部 20% 售罄或后半长尾场景（此时 EAGER 确实会掉到 71%–77% 可达召回）直接给原码本挂上静态份额表，效果就和 BADGER 持平。</p>
+<p>第二类是组内选择高度依赖个人进度的连载或序列目录，例如论文专门用来做反例测试的 Goodreads 漫画数据集（6 万册、443 万交互）。因为漫画多为连载，读完第 3 卷的读者要的是第 4 卷，读完第 7 卷的要的是第 8 卷，同一系列的不同分册绝不可能共用一张全局热度表，所以 BADGER 在 <strong>7/10</strong> 个设置里比常规屏蔽低 <strong>3%–9%</strong>（NDCG@10 输了 9/10）。好在这件事不用等到训完模型才发现：上线前直接用原模型预测算一遍 <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.07847em;">I</span><span class="mopen">(</span><span class="mord mathnormal" style="margin-right:0.10903em;">U</span><span class="mpunct">;</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord mathnormal" style="margin-right:0.07847em;">I</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">∣</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal">G</span><span class="mclose">)</span></span></span></span> 就能提前预警——Goodreads 上这个值高达 <strong>0.118 nats</strong>，比 Sports、Yelp、Toys 的 0.007–0.013 nats 高出了整整一个数量级，说明静态份额表在此类目录上天然不适用。</p>
+<p>第三类是免训练冷启新品在「新老混排」场景下吃亏的情况。论文模拟了 5% 新品在模型训练后才入库，不重训模型，直接给新品分配使 <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.07847em;">I</span><span class="mopen">(</span><span class="mord mathnormal" style="margin-right:0.10903em;">U</span><span class="mpunct">;</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord mathnormal" style="margin-right:0.07847em;">I</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">∣</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal">G</span><span class="mclose">)</span></span></span></span> 增幅最小的分组：</p>
+<ul>
+<li>如果是在<strong>纯新品频道</strong>（只召回新品），新品之间起跑线一致，BADGER 在零销量时 Recall@50 就比常规屏蔽高 <strong>50%</strong>（Sports）和 <strong>39%</strong>（Yelp），一旦录入 10% 的历史销量更是高出 <strong>2 到 3 倍</strong>。</li>
+<li>但如果是在<strong>新老商品混排</strong>的普通页面里，因为新品在还没有购买计数时，份额表里分到的权重几乎为零（同时原模型本身也只给全体新品分了 0.4%–0.5% 的总概率），所以在 90% 下架条件下，零销量新品的召回会跌到 <strong>0%</strong>，不如常规屏蔽；只有等新品积累了足够多的购买记录写入份额表后，BADGER 才会反超（例如全量销量入表后，Recall@50 在 Sports 达到 7.79% vs 2.16%，Yelp 达到 22.99% vs 3.49%）。</li>
+</ul>
+<hr>
+<h2 id="s6">小结：给线上生成式召回系统的参考路径</h2>
+<p>把整篇论文落回工程视角，它提供的其实是一套分阶段、可诊断的升级路径，而不是非黑即白的推倒重来：</p>
+<ol>
+<li><strong>先做零训练改造</strong>：如果你的生成式召回用的是文本或内容为主的 Semantic ID，且线上经常遇到大面积售罄、爆品下架、严苛库存过滤，往 Beam Search 里直接加一张历史购买计数份额表几乎没有风险（免训练、延迟增加 ≤0.4 ms），就能先拿回大部分搜索损失。</li>
+<li><strong>先算诊断值再决定要不要换码本</strong>：如果希望进一步把解码步数压缩到固定的 <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">1</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.05017em;">B</span></span></span></span>、顺带提升过滤场景的召回质量，动手前先离线测两件事——一是现有底座在常规屏蔽下相对近似穷举究竟丢了多少召回（如果用的是强行为码本且损失极小，没必要加头）；二是新聚类后的 <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.07847em;">I</span><span class="mopen">(</span><span class="mord mathnormal" style="margin-right:0.10903em;">U</span><span class="mpunct">;</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord mathnormal" style="margin-right:0.07847em;">I</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">∣</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal">G</span><span class="mclose">)</span></span></span></span> 是否足够低（避开连载书、强个人进度型目录）。</li>
+<li><strong>保留原链路灰度，同时认清互补边界</strong>：冻结编码器 + 外挂第二解码头的设计让无过滤请求完全不受影响，参数增量和建树成本都可控。但静态份额表天然不具备「短期共购关联」和「零销量新品混排曝光」的能力，这部分在真实搜索推荐系统里，依然需要依靠其他召回路或配套机制来补齐。</li>
+</ol>
+    <section class="pd-rx" id="pd-rx" data-s="trie" data-lang="zh" data-api="https://api.paper-daily.com/v1/reactions" aria-labelledby="pd-rx-h"><div class="pd-rx-head"><h2 class="pd-rx-h" id="pd-rx-h">读完这篇，你觉得</h2><span class="pd-rx-tot" aria-live="polite"></span></div><div class="pd-rx-row" role="group" aria-label="读者反馈"><button type="button" class="pd-rx-b" data-k="useful" aria-pressed="false"><span class="pd-rx-i" aria-hidden="true"><svg class="pd-rx-hh" viewBox="8 0 53 57" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><g transform="rotate(-6 32 34)"><path class="o c" d="M13 9.5 22.5 18.2C25.3 16.9 28.6 16.2 32 16.2S38.7 16.9 41.5 18.2L51 9.5 49 24.6C51 28 52 31.4 52 35.2 52 42.8 43 48 32 48S12 42.8 12 35.2C12 31.4 13 28 15 24.6Z" stroke-width="3"/><circle class="c" cx="24.3" cy="31.5" r="6.8"/><circle class="c" cx="39.7" cy="31.5" r="6.8"/><path d="M31.1 30.9Q32 29.3 32.9 30.9" stroke-width="2.2"/><path d="M19.8 33.6Q24.3 26.6 28.8 33.6M35.2 33.6Q39.7 26.6 44.2 33.6" stroke-width="3"/><path class="rk" d="M24.6 38.6H39.4Q39 47.4 32 47.4 25 47.4 24.6 38.6Z" stroke-width="2"/><path class="h" d="M27.5 39.4h9l-1 1.8h-7z"/></g><path class="w" d="M46.6 51V39c0-1.3 1-2.2 2.2-2.2h1.4L51.8 27c.3-1.7 1.6-2.7 3.1-2.5 1.5.2 2.4 1.6 2.1 3.2l-1 8.5h2.8c1.7 0 2.9 1.5 2.6 3.2L60 47.8c-.3 1.7-1.6 3-3.2 3Z" stroke-width="2.4"/><path d="M51.2 42.2h7.6M51.2 46.2h7" stroke-width="1.9"/></svg></span><span class="pd-rx-l">有用</span><span class="pd-rx-n"></span></button><button type="button" class="pd-save pd-rx-save" data-pd-bookmark data-toggle="bookmarks" data-off="收藏" data-on="已收藏" aria-label="收藏" title="收藏" aria-pressed="false"><svg class="pd-rx-hh" viewBox="8 0 53 57" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><g transform="translate(2 -6)"><path class="o c" d="M13 9.5 22.5 18.2C25.3 16.9 28.6 16.2 32 16.2S38.7 16.9 41.5 18.2L51 9.5 49 24.6C51 28 52 31.4 52 35.2 52 45 43 54 32 54S12 45 12 35.2C12 31.4 13 28 15 24.6Z" stroke-width="3"/><circle class="c" cx="24.3" cy="29" r="7"/><circle class="c" cx="39.7" cy="29" r="7"/><path d="M31.3 28.5Q32 27 32.7 28.5"/><circle class="f" cx="25" cy="29.6" r="4"/><circle class="f" cx="39" cy="29.6" r="4"/><circle class="h" cx="26.3" cy="28" r="1.5"/><circle class="h" cx="40.3" cy="28" r="1.5"/><ellipse class="bl" cx="19" cy="38" rx="3" ry="1.8"/><ellipse class="bl" cx="45" cy="38" rx="3" ry="1.8"/><path class="r" d="M29 36h6l-3 4Z"/><path class="bm" d="M24 41H40V61L32 55 24 61Z" stroke-width="2.2"/><path class="c" d="M13 41Q17 45 24 44C30 43 30 52 22 52Q14 52 13 41ZM51 41Q47 45 40 44C34 43 34 52 42 52Q50 52 51 41Z"/></g></svg><span class="pd-hoot-save-l">收藏</span></button><button type="button" class="pd-rx-b" data-k="doubt" aria-pressed="false"><span class="pd-rx-i" aria-hidden="true"><svg class="pd-rx-hh" viewBox="8 0 53 57" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><g transform="rotate(-16 32 34)"><path class="o c" d="M13.5 15 22.5 18.2C25.3 16.9 28.6 16.2 32 16.2S38.7 16.9 41.5 18.2L51.5 6.5 49 24.6C51 28 52 31.4 52 35.2 52 42.8 43 48 32 48S12 42.8 12 35.2C12 31.4 13 28 15 24.6Z" stroke-width="3"/><circle class="c" cx="24.3" cy="31.5" r="6.8"/><circle class="c" cx="39.7" cy="31.5" r="6.8"/><path d="M31.1 30.9Q32 29.3 32.9 30.9" stroke-width="2.2"/><path d="M19.4 32.6 29.2 30.6" stroke-width="3"/><path d="M18.6 22.2 28.6 25.4" stroke-width="2.6"/><circle class="f" cx="39.9" cy="31.2" r="2.9"/><circle class="h" cx="40.9" cy="30.2" r=".9"/><path d="M34.4 21Q40 15.4 45.6 19.6" stroke-width="2.6"/><path class="rs" d="M25.6 42.4q1.6-2.2 3.2 0t3.2 0 3.2 0 3.2 0" stroke-width="2.4"/></g><path class="rs" d="M50 8.8a4.6 4.6 0 1 1 6.5 4.2c-1.5.7-2.3 1.7-2.3 3.3v.9" stroke-width="2.8"/><circle class="r" cx="54.2" cy="22.4" r="1.8"/></svg></span><span class="pd-rx-l">存疑</span><span class="pd-rx-n"></span></button></div><p class="pd-rx-thx" role="status" hidden><img class="pd-mk pd-mk-rx" src="../../mascot/hoot-point.svg?v=0decb78a26" alt="" aria-hidden="true" width="26" height="26" decoding="async" loading="lazy" data-no-lightbox /><span>夜读鸮记下了，谢谢你的反馈。</span></p></section>
+<aside class="pd-shB" aria-label="分享这篇深度解读"><div class="pd-shB-t">分享这篇深度解读<small>复制链接、分享到 X 或微信，或生成一张分享图</small></div><div class="pd-sh-acts"><button type="button" class="pd-sh-btn" data-pd-share="copy"><svg class="pd-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.07 0l3-3a5 5 0 0 0-7.07-7.07l-1.5 1.5"/><path d="M14 11a5 5 0 0 0-7.07 0l-3 3a5 5 0 0 0 7.07 7.07l1.5-1.5"/></svg>复制链接</button><a class="pd-sh-btn" data-pd-share="x" href="https://x.com/intent/post?text=%E7%94%9F%E6%88%90%E5%BC%8F%E5%8F%AC%E5%9B%9E%E5%81%9A%E5%AE%9E%E6%97%B6%E5%BA%93%E5%AD%98%E8%BF%87%E6%BB%A4%EF%BC%8C%E5%8A%A0%E5%BC%A0%E8%B4%AD%E4%B9%B0%E4%BB%BD%E9%A2%9D%E8%A1%A8%E6%AF%94%E5%8D%95%E7%BA%AF%20Trie%20%E6%A0%91%E5%B1%8F%E8%94%BD%E9%AB%98%E5%87%BA%E4%B8%89%E6%88%90%E5%8F%AC%E5%9B%9E&amp;url=https%3A%2F%2Fpaper-daily.com%2Fpapers%2Ftrie%2F" target="_blank" rel="noopener"><svg class="pd-ic" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M17.75 3h3.07l-6.7 7.66L22 21h-6.17l-4.83-6.32L5.47 21H2.4l7.17-8.2L2 3h6.33l4.37 5.77L17.75 3Zm-1.08 16.2h1.7L7.4 4.73H5.58L16.67 19.2Z"/></svg>分享到 X</a><button type="button" class="pd-sh-btn" data-pd-share="wechat" aria-haspopup="dialog" aria-expanded="false"><svg class="pd-ic" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M9.1 4C5.2 4 2 6.6 2 9.9c0 1.9 1.1 3.6 2.8 4.7l-.7 2.1 2.5-1.3c.8.2 1.6.3 2.5.3h.5a5.3 5.3 0 0 1-.2-1.4c0-3.2 3.1-5.8 6.9-5.8h.5C16 5.7 12.9 4 9.1 4Zm-2.4 3.2a.9.9 0 1 1 0 1.8.9.9 0 0 1 0-1.8Zm4.8 0a.9.9 0 1 1 0 1.8.9.9 0 0 1 0-1.8Z"/><path d="M22 14.3c0-2.7-2.7-4.9-6-4.9s-6 2.2-6 4.9 2.7 4.9 6 4.9c.7 0 1.4-.1 2-.3l2 1.1-.5-1.8c1.5-.9 2.5-2.3 2.5-3.9Zm-8-.9a.75.75 0 1 1 0-1.5.75.75 0 0 1 0 1.5Zm4 0a.75.75 0 1 1 0-1.5.75.75 0 0 1 0 1.5Z"/></svg>微信</button><button type="button" class="pd-sh-btn" data-pd-share="poster"><svg class="pd-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="9" cy="9" r="1.8"/><path d="m21 15-4.5-4.5L7 20"/></svg>生成分享图</button></div></aside>
+<section class="pd-cm" id="discussion" data-term="trie" aria-labelledby="pd-cm-h"><h2 class="pd-cm-h" id="pd-cm-h">讨论<span class="pd-cm-n"></span></h2><div class="pd-cm-list"><div class="pd-loading pd-loading--compact" role="status" aria-busy="true" aria-label="正在加载讨论…"><div></div><div></div><div></div></div></div><div class="pd-cm-compose"></div><script>((t) => {
+  const root = document.getElementById("discussion");
+  const page = root.dataset.term;
+  const api = "https://api.paper-daily.com/v1";
+  const list = root.querySelector(".pd-cm-list");
+  const skeleton = list.firstElementChild.cloneNode(true);
+  const count = root.querySelector(".pd-cm-n");
+  const composer = root.querySelector(".pd-cm-compose");
+  let user, observer, started = false, version = 0, total = 0;
+
+  function element(tag, text = "", cls = "") {
+    const el = document.createElement(tag);
+    el.className = cls;
+    el.textContent = text;
+    return el;
+  }
+  function action(label, click) {
+    const button = element("button", label);
+    button.type = "button";
+    button.onclick = click;
+    return button;
+  }
+  async function request(path, method = "GET", data) {
+    const response = await fetch(api + "/comments" + path, {
+      credentials: "include", method, body: JSON.stringify(data),
+      headers: data ? {"Content-Type": "application/json"} : {}
+    });
+    if (!response.ok) {
+      const code = (await response.json().catch(() => ({}))).error;
+      throw new Error(response.status === 401 || response.status === 429 ? String(response.status) : code);
+    }
+    return response.json();
+  }
+  function safeAvatar(url) {
+    if (typeof url !== "string" || url.length > 87408) return false;
+    if (/^\/assets\/(?:accounts\/avatars|rx\/hoot)\/[\w-]+\.svg$/.test(url)) return true;
+    try {
+      const data = /^data:image\/(?:webp|jpeg|png);base64,([A-Za-z0-9+/]+={0,2})$/.exec(url);
+      if (data) return data[1].length % 4 === 0 && atob(data[1]).length <= 65536;
+      if (!/^https:\/\/[^/]/i.test(url) || /[\s\\]/.test(url)) return false;
+      const source = new URL(url);
+      return !source.username && !source.password;
+    } catch { return false; }
+  }
+  function identity(displayName, url) {
+    const raw = displayName?.trim();
+    // Email-only accounts are stored with the neutral English name.
+    const name = !raw || raw === "Reader" || raw.includes("@") ? t.reader : raw;
+    const row = element("div", "", "pd-cm-meta");
+    const avatar = element("span", Array.from(name)[0], "pd-cm-avatar");
+    avatar.setAttribute("aria-hidden", "true");
+    if (safeAvatar(url)) {
+      const img = new Image();
+      img.alt = "";
+      img.referrerPolicy = "no-referrer";
+      img.onload = () => avatar.replaceChildren(img);
+      img.src = url;
+    }
+    row.append(avatar, element("strong", name));
+    return row;
+  }
+  function update(n) {
+    total = n;
+    count.textContent = n ? " (" + n + ")" : "";
+    if (!n) list.replaceChildren(element("div", t.empty));
+  }
+  let rows = [], parent = null;
+  const context = element("div", "", "pd-cm-context");
+  function setReply(target) {
+    parent = target;
+    context.replaceChildren();
+    context.hidden = !target;
+    if (target) {
+      const name = target.author_name === "Reader" ? t.reader : target.author_name;
+      context.append(t.replying + name, action(t.cancel, () => setReply(null)));
+      composer.querySelector("textarea")?.focus();
+      if (!user) composer.scrollIntoView({ block: "center" });
+    }
+  }
+
+  // Keep replies adjacent without making deep threads too narrow on mobile.
+  function renderRows() {
+    const ids = new Set(rows.map(c => c.id));
+    const groups = new Map();
+    for (const c of rows) {
+      const key = c.parent_id && ids.has(c.parent_id) ? c.parent_id : null;
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(c);
+    }
+    const items = [];
+    function append(key) {
+      for (const c of groups.get(key) || []) {
+        items.push(comment(c));
+        if (c.id) append(c.id);
+      }
+    }
+    append(null);
+    list.replaceChildren(...items);
+  }
+
+  function errorText(e) {
+    return e.message === "429" ? t.limit : t[e.message] || t.failure;
+  }
+
+  function inlineForm(item, c, editing) {
+    const existing = item.querySelector(".pd-cm-inline");
+    if (existing) return existing.remove();
+    const form = element("div", "", "pd-cm-inline");
+    const field = element("textarea"), reason = element("select"), status = element("span");
+    status.setAttribute("role", "status");
+    if (editing) field.value = c.body;
+    else {
+      reason.setAttribute("aria-label", t.report);
+      ["political", "abuse", "spam", "other"].forEach((key, i) => reason.add(new Option(t.reasons[i], key)));
+      field.maxLength = 300;
+      form.append(reason);
+    }
+    field.placeholder = editing ? t.write : t.detail;
+    field.setAttribute("aria-label", field.placeholder);
+    const send = action(editing ? t.save : t.report, async () => {
+      send.disabled = true;
+      try {
+        const path = "/" + encodeURIComponent(c.id);
+        if (editing) {
+          const data = await request(path, "PATCH", { body: field.value });
+          Object.assign(c, data.comment);
+          renderRows();
+        } else {
+          await request(path + "/report", "POST", { reason: reason.value, detail: field.value });
+          c.reported = true;
+          renderRows();
+        }
+      } catch (e) {
+        if (e.message === "already_reported") {
+          c.reported = true;
+          renderRows();
+        } else status.textContent = errorText(e);
+      } finally { send.disabled = false; }
+    });
+    form.append(field, send, action(t.cancel, () => form.remove()), status);
+    item.append(form);
+    (editing ? field : reason).focus();
+  }
+
+  function comment(c) {
+    const item = element("div", "", "pd-cm-item");
+    item.id = "comment-" + c.id;
+    const row = identity(c.author_name, c.author_avatar);
+    const date = new Date(c.created_at * 1000).toISOString().slice(0, 10);
+    row.append(element("time", date));
+    const pending = c.moderation_status === "pending_review";
+    if (pending) row.append(element("small", t.pending, "pd-review-badge"));
+    item.append(row);
+    if (c.parent_id) {
+      item.classList.add("pd-cm-reply");
+      item.append(element("div", t.replying + (c.reply_to_name === "Reader" ? t.reader : c.reply_to_name), "pd-cm-quote"));
+    }
+    item.append(element("div", c.body, "pd-cm-body"));
+    const actions = element("div", "", "pd-cm-actions");
+    const reply = action(t.reply, () => setReply(c));
+    if (!pending) actions.append(reply);
+    if (user && !c.can_delete) actions.append(c.reported ? element("span", t.reported) :
+      action(t.report, () => inlineForm(item, c, false)));
+    item.append(actions);
+    if (c.can_delete) {
+      const reset = () => actions.replaceChildren(...(pending ? [] : [reply]),
+        action(t.edit, () => inlineForm(item, c, true)), action(t.remove, confirmDelete));
+      function confirmDelete() {
+        const yes = action(t.confirm, async () => {
+          yes.disabled = cancel.disabled = true;
+          try {
+            await request("/" + encodeURIComponent(c.id), "DELETE");
+            rows = rows.filter(row => row.id !== c.id);
+            if (parent?.id === c.id) setReply(null);
+            renderRows();
+            update(total - 1);
+          } catch {
+            reset();
+            actions.append(t.failure);
+          }
+        });
+        const cancel = action(t.cancel, reset);
+        actions.replaceChildren(yes, cancel);
+        cancel.focus();
+      }
+      reset();
+    }
+    return item;
+  }
+  function pageTitle() {
+    for (const selector of [".rhead h1", "main h1", "article h1", "h1"]) {
+      const title = document.querySelector(selector)?.textContent.trim();
+      if (title) return title;
+    }
+    return document.title.replace(/(?:\s*[—·]\s*(?:\u6df1\u5ea6\u89e3\u8bfb|Deep Read))?\s*[—·]\s*Paper Daily\s*$/i, "").trim() || page;
+  }
+
+  function compose() {
+    setReply(parent);
+    if (!user) {
+      const login = element("button", t.login, "pd-cm-primary");
+      login.type = "button";
+      login.dataset.login = "";
+      composer.replaceChildren(context, element("div", t.hint), login);
+      return;
+    }
+    const row = identity(user.display_name, user.avatar_url);
+    const form = element("form");
+    const field = element("textarea");
+    field.placeholder = t.write;
+    field.setAttribute("aria-label", t.write);
+    field.rows = 3;
+    const bar = element("div", "", "pd-cm-bar");
+    const error = element("span");
+    error.setAttribute("role", "status");
+    const counter = element("span");
+    const send = element("button", t.post, "pd-cm-primary");
+    field.oninput = () => {
+      const n = Array.from(field.value.trim()).length;
+      counter.textContent = n >= 1800 ? n + " / 2000" : "";
+      send.disabled = !n || n > 2000;
+      error.textContent = "";
+    };
+    field.oninput();
+    form.onsubmit = async event => {
+      event.preventDefault();
+      if (!user) return document.dispatchEvent(new Event("pd-login-request"));
+      if (send.disabled) return;
+      send.disabled = field.readOnly = true;
+      try {
+        const data = await request("", "POST", { page, body: field.value.trim(), parent_id: parent?.id,
+          page_title: pageTitle() });
+        rows.unshift(data.comment);
+        renderRows();
+        setReply(null);
+        document.getElementById("comment-" + data.comment.id)?.scrollIntoView({ block: "center" });
+        update(total + 1);
+        field.value = "";
+        field.oninput();
+        if (data.comment.moderation_status === "pending_review") error.textContent = t.submitted;
+      } catch (e) {
+        send.disabled = false;
+        if (e.message === "401") return document.dispatchEvent(new Event("pd-login-request"));
+        error.textContent = errorText(e);
+      } finally {
+        field.readOnly = false;
+      }
+    };
+    bar.append(error, counter, send);
+    form.append(field, bar);
+    composer.replaceChildren(row, context, form);
+  }
+  async function load() {
+    observer?.disconnect();
+    started = true;
+    const current = ++version;
+    list.replaceChildren(skeleton.cloneNode(true));
+    try {
+      const target = location.hash.match(/^#comment-([a-z0-9-]+)$/);
+      const data = await request("?page=" + encodeURIComponent(page) + (target ? "&target=" + target[1] : ""));
+      if (current !== version) return;
+      rows = data.comments;
+      renderRows();
+      update(data.count);
+      compose();
+      if (location.hash.startsWith("#comment-")) {
+        document.getElementById(location.hash.slice(1))?.scrollIntoView({ block: "center" });
+      }
+    } catch {
+      if (current === version) list.replaceChildren(t.err + " ", action(t.retry, load));
+    }
+  }
+  document.addEventListener("pd-account", event => {
+    user = event.detail;
+    if (started) load();
+  });
+  window.addEventListener("hashchange", () => {
+    if (location.hash.startsWith("#comment-") && !document.getElementById(location.hash.slice(1))) load();
+  });
+  if (location.hash === "#discussion" || location.hash.startsWith("#comment-") || !window.IntersectionObserver) load();
+  else {
+    observer = new IntersectionObserver(entries => {
+      if (entries.some(entry => entry.isIntersecting)) {
+        load();
+      }
+    }, {rootMargin: "600px 0px"});
+    observer.observe(root);
+  }
+})({"head": "讨论", "reader": "读者", "loading": "正在加载讨论…", "err": "讨论区暂时无法加载。", "retry": "重试", "empty": "还没有评论，来写下第一条。", "hint": "欢迎补充实验细节、复现经验或不同看法。", "pending": "审核中", "submitted": "已提交，审核通过后公开显示", "report": "举报", "reported": "已举报", "edit": "编辑", "save": "保存", "detail": "补充说明（选填）", "reasons": ["政治敏感", "辱骂", "垃圾信息", "其他"], "content_blocked": "内容包含不适宜公开发布的信息，请修改后重试。", "user_muted": "当前账号已被禁言。", "user_banned": "当前账号已被封禁。", "login": "登录后发表评论", "write": "写下你的看法…", "reply": "回复", "replying": "回复 @", "post": "发表", "remove": "删除", "confirm": "确认删除", "cancel": "取消", "failure": "操作失败，请重试。", "limit": "请稍后再试，避免重复发表。"});
+</script></section></article>
+    <aside class="aside">
+      <div class="box"><h6>五维评分</h6><svg class="radar" width="180" height="180" viewBox="0 0 180 180" role="img" aria-label="五维评分：Relevance 5，Novelty 4，Practical 4，Evidence 4，Timely 5"><polygon class="rg" points="90.0,62.8 115.87,81.59 105.99,112.01 74.01,112.01 64.13,81.59"/><polygon class="rg" points="90.0,49.2 128.8,77.39 113.98,123.01 66.02,123.01 51.2,77.39"/><polygon class="rg" points="90.0,35.6 141.74,73.19 121.98,134.01 58.02,134.01 38.26,73.19"/><polygon class="rg" points="90.0,22.0 154.67,68.99 129.97,145.01 50.03,145.01 25.33,68.99"/><polygon class="rp" points="90.0,22.0 141.74,73.19 121.98,134.01 58.02,134.01 25.33,68.99"/><text x="90.0" y="10.04" text-anchor="middle">相关 5</text><text x="168.9" y="67.36" text-anchor="middle">新颖 4</text><text x="138.76" y="160.12" text-anchor="middle">实用 4</text><text x="41.24" y="160.12" text-anchor="middle">证据 4</text><text x="11.1" y="67.36" text-anchor="middle">时效 5</text></svg></div>
+      
+      <div class="box apps"><h6>出现于报告</h6><a href="../../2026-12-30/#dr-arxiv-2612-44000">2026-12-30 · Generative #2 (4.40)</a></div>
+      <a class="btn" href="https://arxiv.org/abs/2612.44000" target="_blank" rel="noopener">阅读原文 · arXiv &#8599;</a><button type="button" class="pd-save pd-rail-save" data-pd-bookmark data-toggle="bookmarks" data-off="收藏" data-on="已收藏" aria-label="收藏" title="收藏" aria-pressed="false"><svg class="pd-rx-hh" viewBox="8 0 53 57" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><g transform="translate(2 -6)"><path class="o c" d="M13 9.5 22.5 18.2C25.3 16.9 28.6 16.2 32 16.2S38.7 16.9 41.5 18.2L51 9.5 49 24.6C51 28 52 31.4 52 35.2 52 45 43 54 32 54S12 45 12 35.2C12 31.4 13 28 15 24.6Z" stroke-width="3"/><circle class="c" cx="24.3" cy="29" r="7"/><circle class="c" cx="39.7" cy="29" r="7"/><path d="M31.3 28.5Q32 27 32.7 28.5"/><circle class="f" cx="25" cy="29.6" r="4"/><circle class="f" cx="39" cy="29.6" r="4"/><circle class="h" cx="26.3" cy="28" r="1.5"/><circle class="h" cx="40.3" cy="28" r="1.5"/><ellipse class="bl" cx="19" cy="38" rx="3" ry="1.8"/><ellipse class="bl" cx="45" cy="38" rx="3" ry="1.8"/><path class="r" d="M29 36h6l-3 4Z"/><path class="bm" d="M24 41H40V61L32 55 24 61Z" stroke-width="2.2"/><path class="c" d="M13 41Q17 45 24 44C30 43 30 52 22 52Q14 52 13 41ZM51 41Q47 45 40 44C34 43 34 52 42 52Q50 52 51 41Z"/></g></svg><span class="pd-hoot-save-l">收藏</span></button>
+    <div class="pd-shC" data-pd-place="side" role="group" aria-label="分享这篇深度解读"><h6>分享 SHARE<img class="pd-mk pd-mk-card" src="../../mascot/hoot-reading.svg?v=620063ea95" alt="" aria-hidden="true" width="34" height="34" decoding="async" data-no-lightbox /></h6><div class="pd-shC-r"><button type="button" class="pd-shC-th" data-pd-share="poster" aria-label="生成分享图"><span class="pd-shC-bar"></span><span class="pd-shC-ti">生成式召回做实时库存过滤，加张购买份额表比单纯 Trie 树屏蔽高出三成召回</span><span class="pd-shC-ln"></span><svg viewBox="0 0 29 29" shape-rendering="crispEdges" aria-hidden="true"><path d="M0 0h1v1h-1zM1 0h1v1h-1zM2 0h1v1h-1zM3 0h1v1h-1zM4 0h1v1h-1zM5 0h1v1h-1zM6 0h1v1h-1zM8 0h1v1h-1zM14 0h1v1h-1zM17 0h1v1h-1zM18 0h1v1h-1zM22 0h1v1h-1zM23 0h1v1h-1zM24 0h1v1h-1zM25 0h1v1h-1zM26 0h1v1h-1zM27 0h1v1h-1zM28 0h1v1h-1zM0 1h1v1h-1zM6 1h1v1h-1zM9 1h1v1h-1zM16 1h1v1h-1zM19 1h1v1h-1zM22 1h1v1h-1zM28 1h1v1h-1zM0 2h1v1h-1zM2 2h1v1h-1zM3 2h1v1h-1zM4 2h1v1h-1zM6 2h1v1h-1zM11 2h1v1h-1zM12 2h1v1h-1zM13 2h1v1h-1zM17 2h1v1h-1zM18 2h1v1h-1zM19 2h1v1h-1zM20 2h1v1h-1zM22 2h1v1h-1zM24 2h1v1h-1zM25 2h1v1h-1zM26 2h1v1h-1zM28 2h1v1h-1zM0 3h1v1h-1zM2 3h1v1h-1zM3 3h1v1h-1zM4 3h1v1h-1zM6 3h1v1h-1zM8 3h1v1h-1zM9 3h1v1h-1zM10 3h1v1h-1zM14 3h1v1h-1zM16 3h1v1h-1zM19 3h1v1h-1zM22 3h1v1h-1zM24 3h1v1h-1zM25 3h1v1h-1zM26 3h1v1h-1zM28 3h1v1h-1zM0 4h1v1h-1zM2 4h1v1h-1zM3 4h1v1h-1zM4 4h1v1h-1zM6 4h1v1h-1zM8 4h1v1h-1zM9 4h1v1h-1zM12 4h1v1h-1zM13 4h1v1h-1zM14 4h1v1h-1zM15 4h1v1h-1zM17 4h1v1h-1zM18 4h1v1h-1zM22 4h1v1h-1zM24 4h1v1h-1zM25 4h1v1h-1zM26 4h1v1h-1zM28 4h1v1h-1zM0 5h1v1h-1zM6 5h1v1h-1zM8 5h1v1h-1zM11 5h1v1h-1zM13 5h1v1h-1zM14 5h1v1h-1zM16 5h1v1h-1zM17 5h1v1h-1zM19 5h1v1h-1zM22 5h1v1h-1zM28 5h1v1h-1zM0 6h1v1h-1zM1 6h1v1h-1zM2 6h1v1h-1zM3 6h1v1h-1zM4 6h1v1h-1zM5 6h1v1h-1zM6 6h1v1h-1zM8 6h1v1h-1zM10 6h1v1h-1zM12 6h1v1h-1zM14 6h1v1h-1zM16 6h1v1h-1zM18 6h1v1h-1zM20 6h1v1h-1zM22 6h1v1h-1zM23 6h1v1h-1zM24 6h1v1h-1zM25 6h1v1h-1zM26 6h1v1h-1zM27 6h1v1h-1zM28 6h1v1h-1zM8 7h1v1h-1zM10 7h1v1h-1zM14 7h1v1h-1zM15 7h1v1h-1zM17 7h1v1h-1zM18 7h1v1h-1zM19 7h1v1h-1zM0 8h1v1h-1zM4 8h1v1h-1zM6 8h1v1h-1zM7 8h1v1h-1zM8 8h1v1h-1zM9 8h1v1h-1zM10 8h1v1h-1zM11 8h1v1h-1zM12 8h1v1h-1zM13 8h1v1h-1zM14 8h1v1h-1zM17 8h1v1h-1zM19 8h1v1h-1zM20 8h1v1h-1zM21 8h1v1h-1zM22 8h1v1h-1zM23 8h1v1h-1zM24 8h1v1h-1zM25 8h1v1h-1zM28 8h1v1h-1zM0 9h1v1h-1zM3 9h1v1h-1zM9 9h1v1h-1zM11 9h1v1h-1zM12 9h1v1h-1zM15 9h1v1h-1zM16 9h1v1h-1zM21 9h1v1h-1zM22 9h1v1h-1zM23 9h1v1h-1zM24 9h1v1h-1zM25 9h1v1h-1zM26 9h1v1h-1zM27 9h1v1h-1zM28 9h1v1h-1zM0 10h1v1h-1zM4 10h1v1h-1zM5 10h1v1h-1zM6 10h1v1h-1zM7 10h1v1h-1zM9 10h1v1h-1zM12 10h1v1h-1zM13 10h1v1h-1zM14 10h1v1h-1zM15 10h1v1h-1zM17 10h1v1h-1zM21 10h1v1h-1zM22 10h1v1h-1zM28 10h1v1h-1zM0 11h1v1h-1zM2 11h1v1h-1zM3 11h1v1h-1zM4 11h1v1h-1zM9 11h1v1h-1zM11 11h1v1h-1zM13 11h1v1h-1zM15 11h1v1h-1zM16 11h1v1h-1zM17 11h1v1h-1zM19 11h1v1h-1zM20 11h1v1h-1zM21 11h1v1h-1zM25 11h1v1h-1zM27 11h1v1h-1zM28 11h1v1h-1zM0 12h1v1h-1zM1 12h1v1h-1zM2 12h1v1h-1zM3 12h1v1h-1zM6 12h1v1h-1zM8 12h1v1h-1zM9 12h1v1h-1zM11 12h1v1h-1zM13 12h1v1h-1zM15 12h1v1h-1zM17 12h1v1h-1zM20 12h1v1h-1zM27 12h1v1h-1zM0 13h1v1h-1zM1 13h1v1h-1zM3 13h1v1h-1zM7 13h1v1h-1zM8 13h1v1h-1zM9 13h1v1h-1zM11 13h1v1h-1zM12 13h1v1h-1zM13 13h1v1h-1zM14 13h1v1h-1zM15 13h1v1h-1zM16 13h1v1h-1zM18 13h1v1h-1zM20 13h1v1h-1zM22 13h1v1h-1zM23 13h1v1h-1zM24 13h1v1h-1zM25 13h1v1h-1zM26 13h1v1h-1zM27 13h1v1h-1zM28 13h1v1h-1zM0 14h1v1h-1zM4 14h1v1h-1zM6 14h1v1h-1zM8 14h1v1h-1zM10 14h1v1h-1zM12 14h1v1h-1zM15 14h1v1h-1zM16 14h1v1h-1zM17 14h1v1h-1zM20 14h1v1h-1zM23 14h1v1h-1zM25 14h1v1h-1zM26 14h1v1h-1zM28 14h1v1h-1zM1 15h1v1h-1zM2 15h1v1h-1zM4 15h1v1h-1zM7 15h1v1h-1zM9 15h1v1h-1zM10 15h1v1h-1zM11 15h1v1h-1zM14 15h1v1h-1zM16 15h1v1h-1zM17 15h1v1h-1zM18 15h1v1h-1zM22 15h1v1h-1zM23 15h1v1h-1zM27 15h1v1h-1zM28 15h1v1h-1zM0 16h1v1h-1zM2 16h1v1h-1zM3 16h1v1h-1zM5 16h1v1h-1zM6 16h1v1h-1zM8 16h1v1h-1zM9 16h1v1h-1zM10 16h1v1h-1zM12 16h1v1h-1zM13 16h1v1h-1zM14 16h1v1h-1zM16 16h1v1h-1zM17 16h1v1h-1zM21 16h1v1h-1zM23 16h1v1h-1zM27 16h1v1h-1zM0 17h1v1h-1zM1 17h1v1h-1zM2 17h1v1h-1zM3 17h1v1h-1zM7 17h1v1h-1zM10 17h1v1h-1zM15 17h1v1h-1zM16 17h1v1h-1zM22 17h1v1h-1zM23 17h1v1h-1zM24 17h1v1h-1zM25 17h1v1h-1zM27 17h1v1h-1zM28 17h1v1h-1zM4 18h1v1h-1zM6 18h1v1h-1zM7 18h1v1h-1zM9 18h1v1h-1zM10 18h1v1h-1zM12 18h1v1h-1zM13 18h1v1h-1zM14 18h1v1h-1zM15 18h1v1h-1zM16 18h1v1h-1zM17 18h1v1h-1zM22 18h1v1h-1zM26 18h1v1h-1zM28 18h1v1h-1zM2 19h1v1h-1zM5 19h1v1h-1zM8 19h1v1h-1zM9 19h1v1h-1zM11 19h1v1h-1zM13 19h1v1h-1zM15 19h1v1h-1zM17 19h1v1h-1zM20 19h1v1h-1zM21 19h1v1h-1zM22 19h1v1h-1zM23 19h1v1h-1zM27 19h1v1h-1zM28 19h1v1h-1zM0 20h1v1h-1zM1 20h1v1h-1zM2 20h1v1h-1zM4 20h1v1h-1zM5 20h1v1h-1zM6 20h1v1h-1zM8 20h1v1h-1zM12 20h1v1h-1zM13 20h1v1h-1zM16 20h1v1h-1zM17 20h1v1h-1zM20 20h1v1h-1zM21 20h1v1h-1zM22 20h1v1h-1zM23 20h1v1h-1zM24 20h1v1h-1zM25 20h1v1h-1zM28 20h1v1h-1zM8 21h1v1h-1zM10 21h1v1h-1zM11 21h1v1h-1zM12 21h1v1h-1zM13 21h1v1h-1zM14 21h1v1h-1zM15 21h1v1h-1zM16 21h1v1h-1zM18 21h1v1h-1zM19 21h1v1h-1zM20 21h1v1h-1zM24 21h1v1h-1zM28 21h1v1h-1zM0 22h1v1h-1zM1 22h1v1h-1zM2 22h1v1h-1zM3 22h1v1h-1zM4 22h1v1h-1zM5 22h1v1h-1zM6 22h1v1h-1zM8 22h1v1h-1zM10 22h1v1h-1zM11 22h1v1h-1zM15 22h1v1h-1zM17 22h1v1h-1zM18 22h1v1h-1zM19 22h1v1h-1zM20 22h1v1h-1zM22 22h1v1h-1zM24 22h1v1h-1zM25 22h1v1h-1zM26 22h1v1h-1zM28 22h1v1h-1zM0 23h1v1h-1zM6 23h1v1h-1zM12 23h1v1h-1zM14 23h1v1h-1zM17 23h1v1h-1zM18 23h1v1h-1zM19 23h1v1h-1zM20 23h1v1h-1zM24 23h1v1h-1zM27 23h1v1h-1zM28 23h1v1h-1zM0 24h1v1h-1zM2 24h1v1h-1zM3 24h1v1h-1zM4 24h1v1h-1zM6 24h1v1h-1zM8 24h1v1h-1zM9 24h1v1h-1zM10 24h1v1h-1zM11 24h1v1h-1zM12 24h1v1h-1zM13 24h1v1h-1zM14 24h1v1h-1zM15 24h1v1h-1zM17 24h1v1h-1zM19 24h1v1h-1zM20 24h1v1h-1zM21 24h1v1h-1zM22 24h1v1h-1zM23 24h1v1h-1zM24 24h1v1h-1zM25 24h1v1h-1zM27 24h1v1h-1zM0 25h1v1h-1zM2 25h1v1h-1zM3 25h1v1h-1zM4 25h1v1h-1zM6 25h1v1h-1zM10 25h1v1h-1zM11 25h1v1h-1zM13 25h1v1h-1zM15 25h1v1h-1zM20 25h1v1h-1zM21 25h1v1h-1zM28 25h1v1h-1zM0 26h1v1h-1zM2 26h1v1h-1zM3 26h1v1h-1zM4 26h1v1h-1zM6 26h1v1h-1zM9 26h1v1h-1zM12 26h1v1h-1zM15 26h1v1h-1zM20 26h1v1h-1zM21 26h1v1h-1zM25 26h1v1h-1zM26 26h1v1h-1zM27 26h1v1h-1zM28 26h1v1h-1zM0 27h1v1h-1zM6 27h1v1h-1zM11 27h1v1h-1zM12 27h1v1h-1zM14 27h1v1h-1zM16 27h1v1h-1zM17 27h1v1h-1zM20 27h1v1h-1zM21 27h1v1h-1zM22 27h1v1h-1zM23 27h1v1h-1zM25 27h1v1h-1zM27 27h1v1h-1zM28 27h1v1h-1zM0 28h1v1h-1zM1 28h1v1h-1zM2 28h1v1h-1zM3 28h1v1h-1zM4 28h1v1h-1zM5 28h1v1h-1zM6 28h1v1h-1zM8 28h1v1h-1zM9 28h1v1h-1zM10 28h1v1h-1zM13 28h1v1h-1zM14 28h1v1h-1zM16 28h1v1h-1zM17 28h1v1h-1zM20 28h1v1h-1zM21 28h1v1h-1zM24 28h1v1h-1zM27 28h1v1h-1z" fill="currentColor"/></svg></button><div class="pd-shC-t"><b>分享图</b><small>标题、结论和二维码</small><button type="button" class="pd-shC-go" data-pd-share="poster"><svg class="pd-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="9" cy="9" r="1.8"/><path d="m21 15-4.5-4.5L7 20"/></svg>生成分享图</button></div></div><div class="pd-shC-f"><button type="button" data-pd-share="copy"><svg class="pd-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.07 0l3-3a5 5 0 0 0-7.07-7.07l-1.5 1.5"/><path d="M14 11a5 5 0 0 0-7.07 0l-3 3a5 5 0 0 0 7.07 7.07l1.5-1.5"/></svg>复制链接</button><i></i><button type="button" data-pd-share="wechat" aria-haspopup="dialog" aria-expanded="false"><svg class="pd-ic" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M9.1 4C5.2 4 2 6.6 2 9.9c0 1.9 1.1 3.6 2.8 4.7l-.7 2.1 2.5-1.3c.8.2 1.6.3 2.5.3h.5a5.3 5.3 0 0 1-.2-1.4c0-3.2 3.1-5.8 6.9-5.8h.5C16 5.7 12.9 4 9.1 4Zm-2.4 3.2a.9.9 0 1 1 0 1.8.9.9 0 0 1 0-1.8Zm4.8 0a.9.9 0 1 1 0 1.8.9.9 0 0 1 0-1.8Z"/><path d="M22 14.3c0-2.7-2.7-4.9-6-4.9s-6 2.2-6 4.9 2.7 4.9 6 4.9c.7 0 1.4-.1 2-.3l2 1.1-.5-1.8c1.5-.9 2.5-2.3 2.5-3.9Zm-8-.9a.75.75 0 1 1 0-1.5.75.75 0 0 1 0 1.5Zm4 0a.75.75 0 1 1 0-1.5.75.75 0 0 1 0 1.5Z"/></svg>微信</button></div></div></aside>
+  </div>
+</div>
+</main>
+<div class="wrap"><footer class="site-foot"><a class="sf-b" href="../../"><img class="pd-mk pd-mk-foot" src="../../mascot/hoot-hero.svg?v=806ae3427b" alt="" aria-hidden="true" width="22" height="22" decoding="async" loading="lazy" data-no-lightbox />Paper Daily <small class="sf-by">by Hoot</small></a><span class="sf-sep">·</span><a class="sf-i" href="../">论文</a><span class="sf-sep">·</span><a class="sf-i" href="../../privacy/">隐私</a><span class="sf-sep">·</span><a class="sf-i" href="../../terms/">条款</a><span class="site-count" id="busuanzi_container_site_pv" style="display:none"><span class="sf-sep">·</span><span class="sf-i">访问 <span id="busuanzi_value_site_pv"></span></span><span class="sf-sep">·</span><span class="sf-i">访客 <span id="busuanzi_value_site_uv"></span></span></span><div class="sf-tools"><a class="sf-deep" href="../../deep-readings/">深度解读</a>    <div class="lang-sw" role="group" aria-label="语言">
+      <span class="lang-sw-item is-cur" aria-current="page" lang="zh-CN">中文</span>
+      <a class="lang-sw-item lang-tg" href="../../en/papers/trie/" hreflang="en" lang="en" title="English edition" data-pd-lang="en">EN</a>
+    </div><button type="button" class="tg" id="theme-toggle" aria-pressed="false" title="切换深色 / 浅色"><span class="tg-l">深色模式</span></button><a class="rss-tg" id="nav-rss" href="../../subscribe/" title="订阅 RSS">RSS</a></div></footer></div>
+<script defer src="https://events.vercount.one/js"></script><script>(function(){var c=document.getElementById('busuanzi_container_site_pv');if(!c||!window.MutationObserver)return;function n(k){var e=document.getElementById('busuanzi_value_'+k);return e?(e.textContent||'').trim():''}new MutationObserver(function(){if(c.style.display!=='none'&&!(/^[1-9][0-9]*$/.test(n('site_pv'))&&/^[0-9]+$/.test(n('site_uv'))))c.style.display='none'}).observe(c,{attributes:true,attributeFilter:['style']})})();</script>
+<template id="pd-controls"><button type="button" class="pd-save pd-icon" data-pd-bookmark data-toggle="bookmarks" data-off="收藏" data-on="已收藏" aria-label="收藏" title="收藏" aria-pressed="false"><svg class="pd-hoot-icon" aria-hidden="true" viewBox="8 0 53 57" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><g transform="translate(2 -6)"><path class="o c" d="M13 9.5 22.5 18.2C25.3 16.9 28.6 16.2 32 16.2S38.7 16.9 41.5 18.2L51 9.5 49 24.6C51 28 52 31.4 52 35.2 52 45 43 54 32 54S12 45 12 35.2C12 31.4 13 28 15 24.6Z" stroke-width="3"/><circle class="c" cx="24.3" cy="29" r="7"/><circle class="c" cx="39.7" cy="29" r="7"/><path d="M31.3 28.5Q32 27 32.7 28.5"/><circle class="f" cx="25" cy="29.6" r="4"/><circle class="f" cx="39" cy="29.6" r="4"/><circle class="h" cx="26.3" cy="28" r="1.5"/><circle class="h" cx="40.3" cy="28" r="1.5"/><ellipse class="bl" cx="19" cy="38" rx="3" ry="1.8"/><ellipse class="bl" cx="45" cy="38" rx="3" ry="1.8"/><path class="r" d="M29 36h6l-3 4Z"/><path class="bm" d="M24 41H40V61L32 55 24 61Z" stroke-width="2.2"/><path class="c" d="M13 41Q17 45 24 44C30 43 30 52 22 52Q14 52 13 41ZM51 41Q47 45 40 44C34 43 34 52 42 52Q50 52 51 41Z"/></g></svg><span>收藏</span></button></template>
+<dialog id="pd-login" aria-labelledby="pd-heading"
+ data-loading="正在加载…"
+ data-monitor="站点监控"
+ data-moderation="内容审核"
+ data-offline="服务暂时不可用，请稍后重试。"
+ data-pending="记录已暂存本机，等待同步。"
+ data-invalid="请检查邮箱和验证码。"
+ data-limit="请求过于频繁，请稍后再试。"
+ data-added="夜读鸮帮你收进阅览室了"
+ data-removed="已从「我的收藏」移除"
+ data-view="查看">
+  <form id="pd-auth">
+    <button type="button" id="pd-close" aria-label="关闭">×</button>
+    <div class="pd-auth-badge" aria-hidden="true">
+      <img class="pd-mk pd-auth-brand-mark" src="../../mascot/hoot-hero.svg?v=806ae3427b" alt="" aria-hidden="true" width="30" height="30" decoding="async" data-no-lightbox />
+      <span>Paper <span>Daily</span></span>
+    </div>
+    <h2 id="pd-heading">欢迎使用 Paper Daily</h2>
+    <p>请在下方登录或注册。</p>
+    <div id="pd-email-step">
+      <label>邮箱<input type="email" name="email" required autocomplete="email" placeholder="you@email.com"></label>
+      <button id="pd-send" type="submit">使用邮箱登录</button>
+    </div>
+    <div id="pd-verify" hidden>
+      <p>验证码已发送至 <strong></strong></p>
+      <label>六位验证码<input name="code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code"></label>
+      <button type="submit">验证并登录</button>
+      <div class="pd-code-actions">
+        <button type="button" id="pd-change-email">换个邮箱</button>
+        <button type="button" id="pd-resend">重新发送</button>
+      </div>
+    </div>
+    <div role="alert" id="pd-error"></div>
+    <hr>
+    <a id="pd-google" href="https://api.paper-daily.com/v1/auth/google/start">
+      <svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18">
+        <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92a5.06 5.06 0 0 1-2.2 3.32v2.76h3.56c2.08-1.92 3.28-4.74 3.28-8.09Z"/>
+        <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.56-2.76c-.98.66-2.23 1.05-3.72 1.05a6.61 6.61 0 0 1-6.16-4.56H2.16v2.85A11 11 0 0 0 12 23Z"/>
+        <path fill="#FBBC05" d="M5.84 14.07a6.61 6.61 0 0 1 0-4.14V7.08H2.16a11 11 0 0 0 0 9.84Z"/>
+        <path fill="#EA4335" d="M12 5.37c1.62 0 3.07.56 4.21 1.65l3.15-3.15A10.56 10.56 0 0 0 12 1a11 11 0 0 0-9.84 6.08l3.68 2.85A6.61 6.61 0 0 1 12 5.37Z"/>
+      </svg>使用 Google 账号登录</a>
+    <small class="pd-consent">登录即表示同意<a href="../../privacy/">《隐私政策》</a>与<a href="../../terms/">《服务条款》</a></small>
+  </form>
+</dialog>
+<dialog id="pd-welcome" aria-labelledby="pd-welcome-heading">
+  <div class="pd-welcome-body">
+    <button type="button" id="pd-welcome-close" aria-label="关闭">×</button>
+    <div class="pd-welcome-greeting">
+      <img class="pd-mk pd-welcome-hoot" src="../../mascot/hoot-point.svg?v=0decb78a26" alt="" aria-hidden="true" width="72" height="72" decoding="async" data-no-lightbox />
+      <div>
+        <span>欢迎来到 Paper Daily</span>
+        <h2 id="pd-welcome-heading" tabindex="-1" autofocus>嗨，我是 Hoot！</h2>
+      </div>
+    </div>
+    <div class="pd-welcome-track" tabindex="-1" aria-live="polite"><div class="pd-welcome-page" role="group" aria-label="1 / 4 · 登录同步">
+          <div class="pd-welcome-demo" aria-hidden="true">
+            <img src="../../assets/welcome/zh-login.webp" alt="" width="780" height="784"
+                 loading="eager" data-no-lightbox>
+          </div>
+          <h3>登录同步</h3><p>点右上角「登录」，用 Google 或邮箱验证码登录。换台设备，我也记得你读过哪些论文。</p>
+        </div><div class="pd-welcome-page" role="group" aria-label="2 / 4 · 收藏与已读">
+          <div class="pd-welcome-demo" aria-hidden="true">
+            <img src="../../assets/welcome/zh-library.webp" alt="" width="748" height="716"
+                 loading="lazy" data-no-lightbox>
+          </div>
+          <h3>收藏与已读</h3><p>点论文页的「收藏」（或卡片书签）收进清单，打开论文还会自动记为已读。想回看？点头像，选「个人主页」。</p>
+        </div><div class="pd-welcome-page" role="group" aria-label="3 / 4 · 个人资料与夜读鸮头像">
+          <div class="pd-welcome-demo" aria-hidden="true">
+            <img src="../../assets/welcome/zh-profile.webp" alt="" width="780" height="970"
+                 loading="lazy" data-no-lightbox>
+          </div>
+          <h3>个人资料与夜读鸮头像</h3><p>点头像，打开「设置」。挑一只夜读鸮当头像，再写下你的昵称和个性签名。</p>
+        </div><div class="pd-welcome-page" role="group" aria-label="4 / 4 · 评论回复与消息提醒">
+          <div class="pd-welcome-demo" aria-hidden="true">
+            <img src="../../assets/welcome/zh-notices.webp" alt="" width="682" height="506"
+                 loading="lazy" data-no-lightbox>
+          </div>
+          <h3>评论回复与消息提醒</h3><p>读完深读，留句话聊聊你的想法吧。有人回复时，点右上角的铃铛就能看到。</p>
+        </div></div>
+    <div class="pd-welcome-dots" role="group" aria-label="引导步骤"><button type="button" aria-label="1 / 4 · 登录同步"></button><button type="button" aria-label="2 / 4 · 收藏与已读"></button><button type="button" aria-label="3 / 4 · 个人资料与夜读鸮头像"></button><button type="button" aria-label="4 / 4 · 评论回复与消息提醒"></button></div>
+    <div class="pd-welcome-actions">
+      <button type="button" id="pd-welcome-later" data-last="先逛逛">跳过</button>
+      <button type="button" id="pd-welcome-login" data-last="立即登录">下一步</button>
+    </div>
+  </div>
+</dialog>
+<div id="pd-feedback" role="status" hidden></div>
+<div id="pd-status" role="status" hidden></div>
+<script>
+(function(){
+  var root=document.documentElement;
+  function label(){var b=document.getElementById('theme-toggle');if(!b)return;var d=root.getAttribute('data-theme')==='dark';
+    b.innerHTML=(d?'&#9681;':'&#9680;')+'<span class="tg-l"> '+(d?'浅色模式':'深色模式')+'</span>';b.setAttribute('aria-pressed',d?'true':'false');}
+  function set(t,store){root.setAttribute('data-theme',t);if(store){try{localStorage.setItem('pd-theme',t)}catch(e){}}label();}
+  document.addEventListener('click',function(ev){var b=ev.target&&ev.target.closest&&ev.target.closest('#theme-toggle');
+    if(b)set(root.getAttribute('data-theme')==='dark'?'light':'dark',true);});
+  try{matchMedia('(prefers-color-scheme: dark)').addEventListener('change',function(e){
+    var s=null;try{s=localStorage.getItem('pd-theme')}catch(x){}if(s!=='light'&&s!=='dark')set(e.matches?'dark':'light',false);});}catch(e){}
+  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',label);else label();
+})();
+</script>
+<script>
+(function(){
+  var links=[].slice.call(document.querySelectorAll('#toc a[href^="#s"]'));
+  var heads=links.map(function(a){return document.getElementById(a.getAttribute('href').slice(1));}).filter(Boolean);
+  var art=document.getElementById('article'), bar=document.getElementById('read-prog');
+  function onScroll(){
+    var y=window.scrollY, cur=-1;
+    for(var i=0;i<heads.length;i++){ if(heads[i].getBoundingClientRect().top<120) cur=i; }
+    links.forEach(function(a,i){a.classList.toggle('on',i===Math.max(cur,0)&&heads.length>0);});
+    if(art&&bar){
+      var top=art.getBoundingClientRect().top+y, h=art.offsetHeight-window.innerHeight;
+      var p=h>0?Math.min(1,Math.max(0,(y-top+window.innerHeight*0.15)/h)):1;
+      bar.style.width=(p*100).toFixed(1)+'%';
+    }
+  }
+  window.addEventListener('scroll',onScroll,{passive:true}); window.addEventListener('resize',onScroll); onScroll();
+})();
+(function(){
+  if(!document.querySelector('article.deep-read-article')) return;
+  const phone = matchMedia('(max-width:720px)');
+  const body = document.body;
+  const sheet = document.getElementById('toc-sheet');
+  const search = document.querySelector('.navwrap .hm #nav-search');
+  if(sheet && sheet.showModal && search){
+    const trigger = document.querySelector('.toc-open');
+    const list = sheet.querySelector('nav');
+    search.before(trigger);
+    trigger.hidden = false;
+    function openContents(){
+      // Copy the sidebar's current scroll-spy state only when needed.
+      list.replaceChildren(document.querySelector('#toc .toc-links').cloneNode(true));
+      const current = list.querySelector('.on');
+      sheet.showModal();
+      // Start on the dialog so the close button gets a focus ring only on Tab.
+      sheet.focus({preventScroll:true});
+      if(current){
+        current.setAttribute('aria-current','location');
+        current.scrollIntoView({block:'center', behavior:'instant'});
+      }
+    }
+    trigger.addEventListener('click', openContents);
+    // Observe without taking over native scrolling, zooming or edge navigation.
+    const touchOptions = {passive:true, capture:true};
+    let swipe;
+    document.addEventListener('touchstart', event => {
+      swipe = null;
+      if(!phone.matches || event.touches.length !== 1) return;
+      const touch = event.touches[0];
+      if(touch.clientX <= 24) return;
+      if(!sheet.open){
+        const article = event.target.closest('article.deep-read-article');
+        if(!article || blocked || event.target.closest('input,textarea,select,[contenteditable],.pd-rel,.pd-cm')) return;
+        // Check before .tbl, pre or a formula can scroll back to its left edge.
+        for(let el = event.target; el !== article; el = el.parentElement){
+          if(el.scrollLeft > 0 && el.scrollWidth > el.clientWidth) return;
+        }
+      }else if(!sheet.contains(event.target)) return;
+      swipe = {x:touch.clientX, y:touch.clientY, closing:sheet.open};
+    }, touchOptions);
+    document.addEventListener('touchmove', event => {
+      if(!swipe) return;
+      if(event.touches.length !== 1){ swipe = null; return; }
+      const touch = event.touches[0];
+      const dy = Math.abs(touch.clientY - swipe.y);
+      if(dy > 12 && dy >= Math.abs(touch.clientX - swipe.x)) swipe = null;
+    }, touchOptions);
+    document.addEventListener('touchcancel', () => { swipe = null; }, touchOptions);
+    document.addEventListener('touchend', event => {
+      const start = swipe;
+      swipe = null;
+      if(!start || !phone.matches || event.touches.length || start.closing !== sheet.open) return;
+      const touch = event.changedTouches[0];
+      const dx = touch.clientX - start.x, dy = touch.clientY - start.y;
+      if(Math.abs(dx) <= Math.abs(dy) * 1.4) return;
+      if(start.closing && dx < -48) sheet.close();
+      else if(!start.closing && !blocked && dx > 56) openContents();
+    }, touchOptions);
+    sheet.querySelector('button').addEventListener('click', () => sheet.close());
+    // Keep native dialog dismissal, but don't let search.js also navigate back.
+    sheet.addEventListener('keydown', event => {
+      if(event.key === 'Escape') event.stopPropagation();
+    });
+    // Touch hit testing can snap a tap in the narrow left gutter onto a link.
+    // Record the unadjusted coordinates, but dismiss only on an actual click.
+    let backdropPress = false;
+    sheet.addEventListener('pointerdown', event => {
+      const box = sheet.getBoundingClientRect();
+      backdropPress = event.clientX < box.left || event.clientX >= box.right ||
+                      event.clientY < box.top || event.clientY >= box.bottom;
+    });
+    sheet.addEventListener('click', event => {
+      if(!backdropPress || !event.detail) return;
+      backdropPress = false;
+      event.preventDefault();
+      event.stopPropagation();
+      sheet.close();
+    }, true);
+    list.addEventListener('click', event => {
+      const link = event.target.closest('a');
+      if(!link) return;
+      event.preventDefault();
+      sheet.close();
+      const target = document.getElementById(link.hash.slice(1));
+      const reduced = matchMedia('(prefers-reduced-motion:reduce)').matches;
+      // Lazy figures above the heading can change height during a long jump.
+      // Correct only if we reached the original destination without interruption.
+      if(!reduced && 'onscrollend' in document){
+        const margin = parseFloat(getComputedStyle(target).scrollMarginTop);
+        const destination = scrollY + target.getBoundingClientRect().top - margin;
+        if(Math.abs(scrollY - destination) > 1){
+          document.addEventListener('scrollend', () => {
+            if(phone.matches && Math.abs(scrollY - destination) < 1 &&
+               Math.abs(target.getBoundingClientRect().top - margin) > 1){
+              target.scrollIntoView({behavior:'smooth'});
+            }
+          }, {once:true});
+        }
+      }
+      target.scrollIntoView({behavior:reduced ? 'instant' : 'smooth'});
+    });
+  }
+  let last, travel, blocked;
+  function position(){
+    const max = document.documentElement.scrollHeight - innerHeight;
+    return Math.max(0, Math.min(scrollY, max));
+  }
+  function restore(){
+    body.classList.remove('reading-full');
+    last = position();
+    travel = 0;
+  }
+  function scrollBars(){
+    const y = position(), delta = y - last;
+    last = y;
+    if(blocked || y <= 48) return restore();
+    // Accumulate small scroll events only while moving in one direction.
+    travel = travel * delta < 0 ? delta : travel + delta;
+    if(travel <= -12) restore();
+    else if(y > 72 && travel >= 12) body.classList.add('reading-full');
+  }
+  function checkPanels(){
+    const panels = document.querySelectorAll(
+      '#pk, #kh, #ct-pop, #pd-menu, #pd-notices, dialog[open], [role="dialog"], [aria-modal="true"], .pd-ss-m'
+    );
+    blocked = Array.from(panels).some(el =>
+      !el.hidden && el.getClientRects().length && getComputedStyle(el).visibility === 'visible');
+    if(blocked) restore();
+  }
+  const observer = new MutationObserver(checkPanels);
+  function openDetails(event){
+    if(event.target.matches('details[open]')) restore();
+  }
+  function configure(){
+    if(!phone.matches && sheet && sheet.open) sheet.close();
+    restore();
+    observer.disconnect();
+    window.removeEventListener('scroll', scrollBars);
+    document.removeEventListener('focusin', restore);
+    document.removeEventListener('toggle', openDetails, true);
+    if(!phone.matches) return;
+    checkPanels();
+    observer.observe(body, {subtree:true, childList:true, attributeFilter:['hidden','open']});
+    document.addEventListener('focusin', restore);
+    document.addEventListener('toggle', openDetails, true);
+    window.addEventListener('scroll', scrollBars, {passive:true});
+  }
+  phone.addEventListener('change', configure);
+  configure();
+})();
+</script><script>/* CONCEPT_TIP_BEGIN — concept term popover (Felix 2026-11-03, owner t676u). Markup from deep_readings._inline:
+   <span class="ct" role="button" tabindex="0" aria-expanded="false" data-tip="…">词</span>. The explanation lives only
+   in data-tip, so selection / SELSHARE / Hoot anchors never see it. One floating popover is appended to <body>
+   (position:fixed) -> no layout shift. Click/tap/Enter/Space toggles; Esc, outside click, scroll or resize closes.
+   This block is also inlined into static deep pages by deep_reading_pages.TOC_JS. */
+(function(){
+  if (window.__pdCT) return; window.__pdCT = 1;
+  var pop = null, cur = null;
+  function close(){ if(!cur) return; cur.setAttribute('aria-expanded','false'); cur.removeAttribute('aria-describedby'); cur=null; if(pop) pop.hidden=true; }
+  function place(t){
+    var r=t.getBoundingClientRect(), vw=document.documentElement.clientWidth, w=Math.min(300, vw-24);
+    pop.style.width=w+'px';
+    var x=Math.max(12, Math.min(r.left + r.width/2 - w/2, vw - w - 12));
+    pop.style.left=x+'px'; pop.style.top='0px'; pop.hidden=false;
+    var h=pop.offsetHeight, y=r.bottom+8, up=false;
+    if(y+h>window.innerHeight-8 && r.top-h-8>8){ y=r.top-h-8; up=true; }
+    pop.style.top=y+'px'; pop.classList.toggle('up',up);
+    pop.style.setProperty('--ax', Math.max(14, Math.min(w-14, r.left + r.width/2 - x))+'px');
+  }
+  function open(t){
+    if(!pop){ pop=document.createElement('div'); pop.id='ct-pop'; pop.className='ct-pop'; pop.setAttribute('role','tooltip'); pop.hidden=true; document.body.appendChild(pop); }
+    if(cur && cur!==t) close();
+    cur=t; pop.textContent=t.getAttribute('data-tip')||'';
+    t.setAttribute('aria-expanded','true'); t.setAttribute('aria-describedby','ct-pop'); place(t);
+  }
+  function toggle(t){ if(cur===t) close(); else open(t); }
+  document.addEventListener('click', function(e){
+    var t=e.target.closest && e.target.closest('.ct');
+    if(t){
+      var s=window.getSelection && window.getSelection();
+      if(s && !s.isCollapsed && String(s).length>1) return;   // a drag-select ending on the term is SELSHARE's, not ours
+      e.preventDefault(); toggle(t); return;
+    }
+    if(pop && !pop.contains(e.target)) close();
+  });
+  document.addEventListener('keydown', function(e){
+    if(e.key==='Escape' && cur){ var t=cur; e.preventDefault(); e.stopImmediatePropagation(); close(); t.focus(); return; }
+    var t=e.target.closest && e.target.closest('.ct');
+    if(t && (e.key==='Enter' || e.key===' ')){ e.preventDefault(); e.stopImmediatePropagation(); toggle(t); }
+  }, true);   // capture: our Esc must win over page-level Esc shortcuts while a popover is open
+  window.addEventListener('scroll', close, {passive:true}); window.addEventListener('resize', close);
+})();
+</script>
+<script src="../../js/search.js?v=6a9e80e753" defer></script>
+<script src="../../selshare/ss.js?v=5f61905dd6" data-card="../../selshare/card.js?v=aa8c4921bc" defer></script>
+<script type="application/json" id="pd-share-data">{"lang":"zh","url":"https://paper-daily.com/papers/trie/","title":"生成式召回做实时库存过滤，加张购买份额表比单纯 Trie 树屏蔽高出三成召回","x":"https://x.com/intent/post?text=%E7%94%9F%E6%88%90%E5%BC%8F%E5%8F%AC%E5%9B%9E%E5%81%9A%E5%AE%9E%E6%97%B6%E5%BA%93%E5%AD%98%E8%BF%87%E6%BB%A4%EF%BC%8C%E5%8A%A0%E5%BC%A0%E8%B4%AD%E4%B9%B0%E4%BB%BD%E9%A2%9D%E8%A1%A8%E6%AF%94%E5%8D%95%E7%BA%AF%20Trie%20%E6%A0%91%E5%B1%8F%E8%94%BD%E9%AB%98%E5%87%BA%E4%B8%89%E6%88%90%E5%8F%AC%E5%9B%9E&url=https%3A%2F%2Fpaper-daily.com%2Fpapers%2Ftrie%2F","file":"paper-daily-trie.png","p":{"kicker":"深度解读 · GENERATIVE","chips":["12-30 Generative 日报精选"],"title":"生成式召回做实时库存过滤，加张购买份额表比单纯 Trie 树屏蔽高出三成召回","take":"每次请求能展示的商品集合都在实时变化。","takes":["每次请求能展示的商品集合都在实时变化。","问题恰恰出在「保留下来的分支怎么打分」上。","无需重训、直接挂在现有 Semantic ID 上。","3.1M 小模型 + 静态份额表（17.23%）反超了 12.1M 大模型 + 常规屏蔽（15.92%）。"],"take_src":"mark","pts":[["95%","有 228 位对第一款给出了超过 95% 的概率"],["89%","与原模型精确 Top-10 的重合度升至 89%–94%"],["3%","90% 下架时在 Sports 和 Toys 上反而下降 3%–4%"]],"durl":"paper-daily.com/papers/trie","issue":"12-30 Generative 日报精选","venue":"","orgs":[],"l_take":"核心结论","l_num":"关键数字","scan":"扫码阅读全文","tag":"推荐、搜索、生成式 AI 与系统论文日报","l_fig":"方法框架","l_from":"来自","cap":"图源：原论文"},"fonts":{"disp":"../../share/f/88e82f96fed102a6.woff2","serif":"../../share/f/e0b991fbaa6baa2c.woff2","sans":"../../share/f/682ad157f75fc6a1.woff2","sansb":"../../share/f/f6d5a35aa33ba91c.woff2","fb":"../../share/f/c57bc76efced36fa.woff2"},"js":"../../share/poster.js?v=08788b36d0","qr":{"n":29,"d":"fe8263fc1204906e871ebb75c525dbacf62ec14b6907faaaafe0146e008bfe5fcc82cc3fe3d3d18370abb8bf2d548168efd5fe2aa725ad2e5c63b6eec517890c1ec2dbf08a49aa9e3ee8ccfc805fdc47fac5ebb0414f13baff5fd5d1a8606e92431f04359ebfee6cc90"},"t":{"cell":"分享","head":"分享这篇深度解读","sub":"复制链接、分享到 X 或微信，或生成一张分享图","copy":"复制链接","copied":"链接已复制","copyManual":"复制下面的链接","x":"分享到 X","wx":"微信","sys":"系统分享","poster":"生成分享图","scan":"微信扫码阅读","scan2":"用微信扫一扫，在手机上打开本文","cancel":"取消","close":"关闭","loading":"正在生成分享图…","save":"长按图片保存，或发送给朋友","saveDesk":"点击下载，或右键复制图片","dl":"下载图片","fail":"分享图生成失败，请检查网络后重试","retry":"重试","wxHint":"点右上角 ··· 即可发送给朋友或分享到朋友圈","c_h":"分享 SHARE","c_t":"分享图","c_sub":"标题、结论和二维码","c_go":"生成分享图"},"fig":{"src":"../../share/fig/trie.webp?v=3ee53ab0","w":1216,"h":335},"orgs":[]}</script>
+<script src="../../share/share.js?v=1647cc9306" defer></script>
+<script src="../../rx/rx.js?v=e8e6f8b52a" defer></script>
+<script src="../../js/lightbox.js?v=6a9e80e753" defer></script>
+</body>
+</html>
