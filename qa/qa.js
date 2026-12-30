@@ -47,7 +47,20 @@
   const header = node("div", "head");
   const closeBtn = button("close", "×", close);
   closeBtn.setAttribute("aria-label", tr("关闭", "Close"));
-  header.append(owl(), node("strong", "", ask), closeBtn);
+  const expand = button("expand", "", () => {
+    const top = body.scrollTop;
+    const atEnd = top > 0 && body.scrollHeight - top - body.clientHeight < 2;
+    const wide = drawer.classList.toggle("pd-qa-wide");
+    sizeLabel(wide);
+    body.scrollTop = atEnd ? body.scrollHeight : top;
+  });
+  function sizeLabel(wide) {
+    expand.textContent = wide ? tr("还原", "Restore") : tr("放大", "Expand");
+    expand.setAttribute("aria-label", expand.textContent + tr("伴读抽屉", " reading panel"));
+    expand.setAttribute("aria-pressed", String(wide));
+  }
+  sizeLabel(false);
+  header.append(owl(), node("strong", "", ask), expand, closeBtn);
   const tabs = node("div", "tabs");
   const labels = { highlight: tr("划词批注", "Highlights"), paper: tr("整篇问答", "Paper Q&A") };
   for (const kind in labels) {
@@ -270,48 +283,98 @@
     mark.animate([{ background: "#f6c072" }, { background: "rgba(217,100,58,.18)" }], 1300);
   }
 
-  // Only text nodes and trusted elements enter the document, including during partial streams.
-  function inline(root, text) {
-    const tokens = /(\$\$[\s\S]+?\$\$|\$[^$\n]+?\$|\\\([\s\S]+?\\\)|\\\[[\s\S]+?\\\]|\*\*[^*]+\*\*|`[^`]+`|原文依据|工程视角|Paper basis|Engineering view)/g;
+  // Load the same vendored distribution used by math_render.py, once per page.
+  let mathReady;
+  function loadMath() {
+    if (!mathReady) {
+      mathReady = new Promise((resolve, reject) => {
+        if (![...document.styleSheets].some(s => s.href && new URL(s.href).pathname === "/vendor/katex/katex.min.css")) {
+          const css = document.createElement("link");
+          css.rel = "stylesheet";
+          css.href = "/vendor/katex/katex.min.css";
+          document.head.append(css);
+        }
+        if (window.katex?.render) return resolve();
+        const script = document.createElement("script");
+        script.src = "/vendor/katex/katex.min.js";
+        script.onload = resolve;
+        script.onerror = reject;
+        document.head.append(script);
+      });
+    }
+    return mathReady;
+  }
+  function literal(token) {
+    if (token.startsWith("`")) {
+      const fence = token.match(/^`+/)[0];
+      let code = token.slice(fence.length, -fence.length);
+      if (fence.length >= 3) code = code.replace(/^[\w+-]*\n/, "");
+      return node("code", fence.length >= 3 ? "fence" : "", code);
+    }
+    const displayMode = token.startsWith("$$") || token.startsWith("\\[");
+    const n = token.startsWith("$") && !displayMode ? 1 : 2;
+    const math = token.slice(n, -n), el = node("span", "math", token);
+    if (displayMode) el.classList.add("pd-qa-display");
+    loadMath().then(() => {
+      if (!el.isConnected) return;
+      window.katex.render(math, el, { displayMode, output: "html", strict: "ignore",
+        throwOnError: false, trust: false, maxSize: 10 });
+    }).catch(() => { el.textContent = token; });
+    return el;
+  }
+  function inline(root, text, literals) {
+    const tokens = /(\x00\d+\x00|\*\*[^*]+\*\*|原文依据|工程视角|Paper basis|Engineering view)/g;
     for (const [i, token] of text.split(tokens).entries()) {
-      if (!(i % 2)) { root.append(token); continue; }
-      if (token.startsWith("`")) root.append(node("code", "", token.slice(1,-1)));
+      if (!(i % 2)) root.append(token);
+      else if (token.startsWith("\x00")) root.append(literal(literals[Number(token.slice(1,-1))]));
       else if (token.startsWith("*")) {
         const bold = node("strong");
-        inline(bold, token.slice(2,-2));
+        inline(bold, token.slice(2,-2), literals);
         root.append(bold);
-      } else if (/^[原工PE]/.test(token)) {
-        root.append(node("span", /^(原|P)/.test(token) ? "basis" : "view", token));
-      } else {
-        const displayMode = token.startsWith("$$") || token.startsWith("\\[");
-        const n = token.startsWith("$") && !displayMode ? 1 : 2;
-        const math = token.slice(n,-n), el = node("span", "math", math);
-        try { window.katex?.render(math, el, { displayMode, throwOnError: false, trust: false, maxSize: 10 }); }
-        catch { el.textContent = math; }
-        root.append(el);
-      }
+      } else root.append(node("span", /^(原|P)/.test(token) ? "basis" : "view", token));
     }
   }
   function markdown(root, text) {
-    root.replaceChildren();
-    let list;
-    const lines = text.replace(/\$\$[\s\S]*?\$\$|\\\[[\s\S]*?\\\]/g, s => s.replace(/\n/g, " "));
-    for (const line of lines.split("\n")) {
-      const item = /^\s*([-*+]|\d+\.)\s+/.exec(line);
-      if (!item) list = null;
+    // Hide code and TeX before splitting lines or interpreting Markdown punctuation.
+    const literals = [], stack = [];
+    const protectedText = text.replace(/\0/g, "�").replace(/\r\n?/g, "\n").replace(
+      /`{3}[\s\S]*?(?:`{3}|$)|`{2}[^\n]+?`{2}|`[^`\n]+`|\$\$[\s\S]+?\$\$|\$[^$\n]+?\$|\\\([\s\S]+?\\\)|\\\[[\s\S]+?\\\]/g,
+      token => "\x00" + (literals.push(token) - 1) + "\x00");
+    const fragment = document.createDocumentFragment();
+    for (const line of protectedText.split("\n")) {
       if (!line.trim()) continue;
-      if (item && !list) {
-        list = node(/\d/.test(item[1]) ? "ol" : "ul");
-        root.append(list);
-      }
-      const part = node(item ? "li" : "p");
-      inline(part, line.slice(item?.[0].length || 0).replace(/^#{1,6}\s+/, ""));
-      (list || root).append(part);
+      const content = line.trimStart();
+      const indent = line.slice(0, line.length - content.length).replace(/\t/g, "    ").length;
+      const marker = /^(?:[-*+]|(\d{1,9})[.)])\s+/.exec(content);
+      while (stack.length && (indent < stack.at(-1).indent || (!marker && indent === stack.at(-1).indent))) stack.pop();
+      let level = stack.at(-1);
+      if (marker) {
+        const tag = marker[1] ? "ol" : "ul";
+        if (level?.indent === indent && level.tag !== tag) {
+          stack.pop();
+          level = stack.at(-1);
+        }
+        if (!level || level.indent < indent) {
+          const list = node(tag);
+          if (marker[1]) list.start = Number(marker[1]);
+          (level?.item || fragment).append(list);
+          level = { indent, tag, list };
+          stack.push(level);
+        }
+        level.item = node("li");
+        level.list.append(level.item);
+      } else if (level) level.item.append(node("br"));
+      const part = level ? level.item : node("p");
+      inline(part, content.slice(marker?.[0].length || 0).replace(/^#{1,6}\s+/, ""), literals);
+      if (!level) fragment.append(part);
     }
+    root.replaceChildren(fragment);
   }
   function answer(content, model) {
     const block = node("div", "answer");
-    markdown(block, content);
+    if (content) markdown(block, content);
+    else block.append(node("span", "waiting", tr("正在思考…", "Thinking…")));
+    block.setAttribute("role", "status");
     const byline = node("small", "byline", tr("夜读鸮 · AI 伴读", "Hoot · AI reading companion"));
     if (model) byline.append(node("span", "model-tag", modelLabels.get(model) || model));
     body.append(byline, block);
@@ -356,7 +419,7 @@
     billing.hidden = !owner;
     for (const item of thinking.children) item.disabled = busy || loading;
     form.hidden = !owner || loadFailed || (mode === "highlight" && !active);
-    input.readOnly = busy;
+
     modelSelect.disabled = send.disabled = busy || loading || !modelSelect.value;
     if (active?.quote_text) body.append(node("blockquote", "", active.quote_text));
     if (!owner) {
@@ -398,7 +461,7 @@
     const version = ++revision;
     if (owner && owner !== id) {
       active = pending = quota = null;
-      input.value = "";
+      clearDraft();
       mode = "paper";
       busy = false;
       threads = [];
@@ -470,13 +533,20 @@
           if (name === "delta") {
             const follow = body.scrollHeight - body.scrollTop - body.clientHeight < 80;
             turn.content += data.text;
-            markdown(turn.target, turn.content);
+            if (turn.content.trim()) markdown(turn.target, turn.content);
             if (follow) body.scrollTop = body.scrollHeight;
           }
           if (name === "done" && data.thread_id === turn.id && turn.content) return data;
         }
       }
     } finally { await reader.cancel().catch(() => {}); }
+  }
+  let edits = 0;
+  input.oninput = () => { edits++; };
+  function clearDraft() {
+    input.value = "";
+    input.style.height = "";
+    input.scrollTop = 0;
   }
   form.onsubmit = async e => {
     e.preventDefault();
@@ -487,6 +557,8 @@
     const context = [title, ...share.getBlocks().map(b => b.textContent)].join("\n").slice(0,24000);
     if (!active) active = { kind: "paper", messages: [] };
     const { id, kind, anchor, quote_text, section_title } = active;
+    const draft = input.value, sentAt = edits;
+    clearDraft();
     pending = { question, model, content: "" };
     busy = true;
     render();
@@ -499,9 +571,8 @@
       });
       if (version !== revision) return;
       if (response.status === 401) {
-        const draft = input.value;
         load(null);
-        input.value = draft;
+        status.textContent = tr("登录已过期，请重新登录。", "Session expired. Sign in again.");
         return;
       }
       if ([402, 429, 403, 503].includes(response.status)) {
@@ -529,11 +600,10 @@
       active.messages.push({ role: "user", content: question, id: done.user_message_id },
         { role: "assistant", content: pending.content, model: done.model || model, id: done.assistant_message_id });
       threads = [active, ...threads.filter(t => t !== active)];
-      input.value = "";
       message = "";
       rebuildMarks();
     } catch {
-      // Draft stays in the textarea until the server confirms both messages.
+      if (version === revision && edits === sentAt && !input.value) input.value = draft;
     } finally {
       if (version === revision) {
         busy = false;

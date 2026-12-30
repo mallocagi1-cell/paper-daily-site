@@ -11,7 +11,7 @@
   if (window.__pdSearch) return;
   window.__pdSearch = 1;
   var me = document.currentScript, src = (me && me.src) || "";
-  var ROOT = src ? src.replace(/js\/search\.js(\?.*)?$/, "") : "/";
+  var ROOT = src ? new URL("../", src).href : "/";
   var EN = /^en/i.test(document.documentElement.getAttribute("lang") || "");
   var LROOT = ROOT + (EN ? "en/" : "");
   var MAC = /Mac|iPhone|iPad|iPod/.test(navigator.platform || navigator.userAgent || "");
