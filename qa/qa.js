@@ -40,25 +40,29 @@
   const count = node("span", "count");
   entry.setAttribute("aria-label", ask);
   entry.append(owl(), node("span", "label", ask), count);
-  const shade = node("div", "shade");
+  const grip = node("div", "grip");
   const drawer = node("section", "drawer");
   drawer.setAttribute("role", "dialog");
   drawer.setAttribute("aria-label", ask);
   const header = node("div", "head");
   const closeBtn = button("close", "×", close);
   closeBtn.setAttribute("aria-label", tr("关闭", "Close"));
-  const expand = button("expand", "", () => {
+  const expand = button("expand", "", () => setWide(!isWide()));
+  function isWide() { return drawer.classList.contains("pd-qa-wide"); }
+  function setWide(wide) {
     const top = body.scrollTop;
     const atEnd = top > 0 && body.scrollHeight - top - body.clientHeight < 2;
-    const wide = drawer.classList.toggle("pd-qa-wide");
+    drawer.classList.toggle("pd-qa-wide", wide);
+    drawer.setAttribute("aria-modal", String(mobile.matches && wide));
     sizeLabel(wide);
     body.scrollTop = atEnd ? body.scrollHeight : top;
-  });
+  }
   function sizeLabel(wide) {
     expand.textContent = wide ? tr("还原", "Restore") : tr("放大", "Expand");
     expand.setAttribute("aria-label", expand.textContent + tr("伴读抽屉", " reading panel"));
     expand.setAttribute("aria-pressed", String(wide));
   }
+  drawer.setAttribute("aria-modal", "false");
   sizeLabel(false);
   header.append(owl(), node("strong", "", ask), expand, closeBtn);
   const tabs = node("div", "tabs");
@@ -142,23 +146,81 @@
   };
   controls.append(modelSelect, thinking);
   form.append(controls, input, send);
-  drawer.append(header, tabs, body, form, footer);
-  drawer.hidden = shade.hidden = true;
-  shade.onclick = close;
-  document.body.append(entry, shade, drawer);
+  drawer.append(grip, header, tabs, body, form, footer);
+  drawer.inert = true;
+  document.body.append(drawer);
+
+  const aside = article.parentElement.querySelector("aside.aside");
+  function placeEntry() {
+    let target = article.parentElement;
+    if (mobile.matches) target = document.body;
+    else if (aside && aside.offsetWidth >= 180) {
+      // Include the flex gap and the trigger when measuring a short sticky rail.
+      const last = aside.lastElementChild === entry ? entry.previousElementSibling : aside.lastElementChild;
+      const used = last ? last.offsetTop + last.offsetHeight + parseFloat(getComputedStyle(aside).rowGap) : 0;
+      if (used + 48 <= innerHeight - 32) target = aside;
+    }
+    if (entry.parentElement !== target) target.append(entry);
+  }
+  placeEntry();
+  window.addEventListener("resize", placeEntry);
+  if (aside) new ResizeObserver(placeEntry).observe(aside);
+
+  // iOS moves the visual viewport independently of the layout viewport.
+  const viewport = window.visualViewport;
+  function fitKeyboard() {
+    if (!viewport || !mobile.matches || drawer.inert) {
+      drawer.style.removeProperty("--qa-bottom");
+      drawer.style.removeProperty("--qa-visible");
+      return;
+    }
+    const bottom = Math.max(0, innerHeight - viewport.height - viewport.offsetTop);
+    drawer.style.setProperty("--qa-bottom", bottom + "px");
+    drawer.style.setProperty("--qa-visible", viewport.height + "px");
+  }
+  viewport?.addEventListener("resize", fitKeyboard);
+  viewport?.addEventListener("scroll", fitKeyboard);
+
+  let drag;
+  grip.onpointerdown = e => {
+    if (!e.isPrimary || e.button !== 0) return;
+    e.preventDefault();
+    grip.setPointerCapture(e.pointerId);
+    drag = { y: e.clientY, height: drawer.getBoundingClientRect().height };
+  };
+  grip.onpointermove = e => {
+    if (!drag || !grip.hasPointerCapture(e.pointerId)) return;
+    drawer.classList.add("pd-qa-dragging");
+    drawer.style.height = Math.max(100, drag.height + drag.y - e.clientY) + "px";
+  };
+  function stopDrag() {
+    drag = null;
+    drawer.classList.remove("pd-qa-dragging");
+    drawer.style.removeProperty("height");
+  }
+  grip.onpointerup = e => {
+    if (!drag || !grip.hasPointerCapture(e.pointerId)) return;
+    const dy = e.clientY - drag.y;
+    stopDrag();
+    if (dy > 64 && !isWide()) close();
+    else if (Math.abs(dy) > 48) setWide(dy < 0);
+  };
+  grip.onlostpointercapture = stopDrag;
 
   function open(thread) {
-    if (drawer.hidden) previousFocus = document.activeElement;
+    if (drawer.inert) previousFocus = document.activeElement;
     active = thread;
     if (thread) mode = thread.kind;
-    drawer.hidden = shade.hidden = false;
-    drawer.setAttribute("aria-modal", String(mobile.matches));
+    drawer.inert = false;
+    fitKeyboard();
     document.body.classList.add("pd-qa-open");
     render();
-    (form.hidden || mobile.matches ? closeBtn : input).focus({ preventScroll: true });
+    if (!mobile.matches) (form.hidden ? closeBtn : input).focus({ preventScroll: true });
   }
   function close() {
-    drawer.hidden = shade.hidden = true;
+    stopDrag();
+    drawer.inert = true;
+    setWide(false);
     document.body.classList.remove("pd-qa-open");
     entry.setAttribute("aria-expanded", "false");
     syncMarks();
@@ -166,10 +228,10 @@
     (previousFocus?.isConnected && previousFocus !== document.body ? previousFocus : entry).focus({ preventScroll: true });
   }
   document.addEventListener("keydown", e => {
-    if (drawer.hidden || e.defaultPrevented || document.querySelector("dialog[open]")) return;
+    if (drawer.inert || e.defaultPrevented || document.querySelector("dialog[open]")) return;
     if (e.target === modelSelect && CSS.supports("selector(:open)") && modelSelect.matches(":open")) return;
     if (e.key === "Escape") { e.preventDefault(); close(); }
-    if (mobile.matches && e.key === "Tab") {
+    if (mobile.matches && isWide() && e.key === "Tab") {
       const items = [...drawer.querySelectorAll("button,textarea,input,select,a[href]")].filter(b => !b.disabled && b.offsetWidth);
       const first = items[0], last = items[items.length - 1];
       if (e.shiftKey && document.activeElement === first || !e.shiftKey && document.activeElement === last) {
@@ -230,13 +292,13 @@
   function syncMarks() {
     article.querySelectorAll(".pd-qa-block").forEach(el => el.classList.remove("pd-qa-block"));
     for (const [id, { marks, block }] of highlights) {
-      const selected = !drawer.hidden && id === active?.id;
+      const selected = !drawer.inert && id === active?.id;
       marks.forEach(m => m.classList.toggle("selected", selected));
       if (selected) block.classList.add("pd-qa-block");
     }
   }
   function positionPills() {
-    if (mobile.matches || !drawer.hidden) return;
+    if (mobile.matches || !drawer.inert) return;
     const edge = article.getBoundingClientRect().right;
     let bottom = 0;
     const rows = [...highlights.values()].filter(({ block, pill }) => {
@@ -264,7 +326,9 @@
   observer.observe(document.body);
   observer.observe(article);
   mobile.addEventListener("change", () => {
-    drawer.setAttribute("aria-modal", String(mobile.matches));
+    stopDrag();
+    fitKeyboard();
+    setWide(isWide());
     for (const { marks, pill } of highlights.values()) {
       pill.hidden = false;
       if (mobile.matches) marks[marks.length - 1].after(pill);
@@ -407,7 +471,7 @@
   function render() {
     status.textContent = "";
     count.textContent = threads.length || "";
-    entry.setAttribute("aria-expanded", String(!drawer.hidden));
+    entry.setAttribute("aria-expanded", String(!drawer.inert));
     syncMarks();
     body.replaceChildren();
     for (const tab of tabs.children) {
