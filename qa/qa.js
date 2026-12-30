@@ -344,7 +344,7 @@
     const mark = match.marks[0];
     for (let p = mark.closest("details"); p; p = p.parentElement.closest("details")) p.open = true;
     mark.scrollIntoView({ block: "center", behavior: "smooth" });
-    mark.animate([{ background: "#f6c072" }, { background: "rgba(217,100,58,.18)" }], 1300);
+    mark.animate([{ background: "color-mix(in srgb,var(--tc) 35%,transparent)" }, {}], 1300);
   }
 
   // Load the same vendored distribution used by math_render.py, once per page.
