@@ -307,7 +307,13 @@
     return dr && dr.slug && (!dr.status || dr.status === "completed") ? deepPath(dr.slug) : "";
   }
 
+  function paperBadges(paper, track) {
+    return venueHtml(paper) + subareaHtml(paper, track) +
+      compHtml(paper, 3).map(c => '<span class="chip">' + c + '</span>').join("");
+  }
+
   function dailyRow(p, i, track) {
+    const badges = paperBadges(p, track);
     const dive = dailyDive(p);
     const titles = cardTitles(p);
     const summary = (p.summary || p.key_insight || "").replace(/<mark>(.+?)<\/mark>/g, "==$1==");
@@ -319,6 +325,7 @@
       (i && dive ? '<span class="deep-tag">' + TR("深度解读", "Deep dive") + '</span>' : "") +
       '<time>' + escapeHtml(p.published) + '</time></div><h2>' +
       cardTitle(titles.heading, dive, p.url) + '</h2>' + titles.subtitle +
+      (badges ? '<div class="daily-badges">' + badges + '</div>' : "") +
       '<p>' + hlText(escapeHtml(summary)) + '</p>' + cardFooter(p, dive, false) + '</article>';
   }
 
@@ -1109,7 +1116,7 @@
     }).join("");
     const dr = paper.deep_reading && paper.deep_reading.status === "completed" ? paper.deep_reading : null;
     const dive = dr && dr.slug ? deepPath(dr.slug) : "";
-    const chips = venueHtml(paper) + subareaHtml(paper, track) + compHtml(paper, 3).map(function (c) { return '<span class="chip">' + c + "</span>"; }).join("");
+    const chips = paperBadges(paper, track);
     const dl = dimLine(paper.scores);
     const titles = cardTitles(paper);
     const date = paper.best_date || paper.appearances?.[0]?.date || "";
