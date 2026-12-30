@@ -34,7 +34,7 @@
     try { sessionStorage.setItem(attrKey, JSON.stringify(attr)); } catch {}
     return attr;
   }
-  const attribution = firstVisit();
+  const attribution = $(".pd-admin-nav") ? {} : firstVisit();
   const routes = { bookmarks: "/bookmarks", read_history: "/read", reactions: "/reactions" };
   const stamps = { bookmarks: "saved_at", read_history: "read_at", reactions: "created_at", comments: "created_at" };
   const storageKey = lane => "pd_" + lane + "_v1";
@@ -105,6 +105,10 @@
       headers: body ? { "Content-Type": "application/json" } : {},
       body: body ? JSON.stringify(body) : undefined
     });
+    if (response.status === 403 && user === account && account?.is_admin &&
+        (path.startsWith("/admin/") || path === "/me")) {
+      showAccount({ ...account, is_admin: false });
+    }
     if (response.status === 401 && user === account) {
       if (user) showAccount(null);
       if (path !== "/me" && !path.startsWith("/auth/")) openLogin();
@@ -312,11 +316,7 @@
       button.dataset.login = "";
       button.setAttribute("aria-haspopup", "dialog");
     }
-    const heading = $("#pd-monitor .pd-monitor-heading");
-    heading.querySelector("a")?.remove();
     if (user?.is_admin !== true) return prompt(Boolean(user));
-    const moderation = $("#pd-admin-link");
-    element("a", moderation.textContent, heading).href = moderation.getAttribute("href");
 
     const panel = block(root, "pd-audience", "section");
     const controls = block(panel, "pd-row pd-controls");
@@ -749,22 +749,13 @@
   }
 
   let feedVersion = 0;
-  function moderationPanel() {
-    $("#pd-console .pd-mod-bar a")?.remove();
-    const allowed = user?.is_admin === true;
-    const items = $("#pd-admin-items");
-    items.replaceChildren();
-    if (allowed) {
-      items.append($("#pd-admin-menu").content.cloneNode(true));
-      const bar = $("#pd-console .pd-mod-bar");
-      const monitor = $("#pd-monitor-link");
-      if (bar) element("a", monitor.textContent, bar).href = monitor.getAttribute("href");
-    }
+  function moderationPanel(allowed) {
     const panel = $("#pd-console");
     if (!panel) return;
     feedVersion++;
     const list = $("#pd-mod-list"), tools = $("#pd-mod-tools"), status = panel.querySelector("[role=status]");
     panel.hidden = !allowed;
+    $("#pd-checking").hidden = true;
     $("#pd-restricted").hidden = allowed;
     list.replaceChildren();
     tools.replaceChildren();
@@ -923,7 +914,13 @@
   function showAccount(account) {
     user = account;
     if (!user) document.dispatchEvent(new CustomEvent("pd-account"));
-    moderationPanel();
+    const allowed = user?.is_admin === true;
+    const items = $("#pd-admin-items");
+    items.replaceChildren();
+    if (allowed) items.append($("#pd-admin-menu").content.cloneNode(true));
+    const nav = $(".pd-admin-nav");
+    if (nav) nav.hidden = !allowed;
+    moderationPanel(allowed);
     monitorPanel();
     scheduleUnread();
     $(".pd-account [data-login]").hidden = !!user;
@@ -1292,8 +1289,8 @@
     const saved = new Set(state.bookmarks.map(row => row.paper_id));
     for (const card of root.querySelectorAll("[data-card][data-paper-track]")) {
       if (card.querySelector(".pd-save")) continue;
-      const slot = card.querySelector(".art .k, .top, .ph, .rr-body h5, .eb .meta");
-      if (slot) slot.append(template.content.cloneNode(true));
+      const slot = card.querySelector(".card-actions") || card.querySelector(".art .k, .top, .ph, .rr-body h5, .eb .meta");
+      if (slot) slot.insertBefore(template.content.cloneNode(true), slot.querySelector(".dive-cta"));
     }
     for (const button of root.querySelectorAll(".pd-save")) {
       const card = button.closest("[data-paper-track]") || deep;
@@ -1775,7 +1772,8 @@
     if (result.user) return connect(result.user, result.unread_notifications);
     showAccount(null);
   }).catch(() => {
-    if (!user && $("#pd-monitor-body")) $("#pd-monitor-body").textContent = labels.offline;
+    const waiting = $("#pd-monitor-body, #pd-checking");
+    if (!user && waiting) waiting.textContent = labels.offline;
     // A failed /me leaves local history available. Recover from unexpected
     // connect errors too, before the initial render reads the account state.
     if (user) {

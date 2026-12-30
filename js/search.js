@@ -66,14 +66,12 @@
     placeTools();
     desktop.addEventListener("change", placeTools);
 
-    // Reuse the bottom tabs' line art. Deep Dives has no mobile tab.
+    // Reuse the bottom tabs' line art.
     document.querySelectorAll(".mobile-nav [data-tab]").forEach(function (tab) {
       var key = tab.dataset.tab;
-      var link = key === "library" ? nav.querySelector(".rail-library") : $("nav-" + key);
+      var link = key === "library" ? nav.querySelector(".rail-library") : $(key === "deep" ? "nav-deep-readings" : "nav-" + key);
       link.prepend(tab.querySelector("svg").cloneNode(true));
     });
-    $("nav-deep-readings").insertAdjacentHTML("afterbegin",
-      '<svg aria-hidden="true" viewBox="0 0 24 24"><path d="' + bookPath + '"/></svg>');
   }
   setupRail();
 

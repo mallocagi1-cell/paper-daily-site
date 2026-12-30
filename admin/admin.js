@@ -3,6 +3,11 @@ function privateAccount(api, zhTitle, enTitle) {
   const $ = selector => document.querySelector(selector);
   const notice = $("#notice");
   let lang = new URLSearchParams(location.search).get("lang");
+  // A Chinese console link has no query parameter, even after a previous English visit.
+  if (!lang && $("#pd-admin") && document.referrer.startsWith(location.origin + "/")) {
+    const source = new URL(document.referrer);
+    if (!source.pathname.startsWith("/en/") && source.searchParams.get("lang") !== "en") lang = "zh";
+  }
   try { lang ||= localStorage.getItem("pd-lang"); } catch { /* Storage may be disabled. */ }
   const en = lang === "en" || (!lang && document.referrer.startsWith(location.origin + "/en/"));
   const tr = (zh, english) => en ? english : zh;
@@ -12,11 +17,13 @@ function privateAccount(api, zhTitle, enTitle) {
   if (en) {
     document.body.classList.add("lang-en");
     const template = $("#private-en").content;
+    $(".pd-admin-nav")?.replaceWith(template.querySelector(".pd-admin-nav"));
     $(".navwrap").replaceWith(template.querySelector(".navwrap"));
     $(".mobile-nav").replaceWith(template.querySelector(".mobile-nav"));
     $(".site-foot").replaceWith(template.querySelector(".site-foot"));
   }
   $("#private-en").remove();
+  document.body.classList.add("locale-ready");
   const profile = $("#pd-profile"), menu = $("#pd-menu"), login = $(".pd-account [data-login]");
   const loginURL = api + "/auth/google/start?" + new URLSearchParams({ origin: location.origin, next: location.pathname });
   login.removeAttribute("aria-haspopup");
@@ -48,6 +55,8 @@ function privateAccount(api, zhTitle, enTitle) {
     session = { id: user?.id, admin };
     showMenu(false);
     const items = $("#pd-admin-items");
+    const nav = $(".pd-admin-nav");
+    if (nav && (!user || admin !== true)) nav.hidden = true;
     items.replaceChildren();
     if (user && admin === true) items.append($("#pd-admin-menu").content.cloneNode(true));
     const name = user?.display_name || user?.name || user?.email || user?.id || "";
@@ -65,7 +74,7 @@ function privateAccount(api, zhTitle, enTitle) {
     if (!current) return;
     try {
       const response = await fetch(api + "/me", { credentials: "include", cache: "no-store" });
-      if (!response.ok && response.status !== 401) return;
+      if (!response.ok && ![401, 403].includes(response.status)) return;
       const user = response.ok ? (await response.json()).user : null;
       if (session === current &&
           (user?.id !== current.id || (user?.is_admin === true) !== current.admin)) {
@@ -88,7 +97,7 @@ function privateAccount(api, zhTitle, enTitle) {
   const base = (window.PD_API || document.currentScript?.dataset.api || document.body.dataset.api ||
     document.documentElement.dataset.api || "https://api.paper-daily.com/v1").replace(/\/$/, "");
   const api = base.endsWith("/v1") ? base : base + "/v1";
-  const { display, tr, en } = privateAccount(api, "AI 问答管理", "AI Q&A management");
+  const { display, tr, en } = privateAccount(api, "管理后台", "Admin");
   const root = document.querySelector("#pd-admin");
   let viewer;
   const nav = root.querySelector("nav"), panel = root.querySelector("#panel");
@@ -280,26 +289,24 @@ function privateAccount(api, zhTitle, enTitle) {
     await refresh();
     panel.replaceChildren(box(tr("批量生成", "Generate codes"), create, output), box(tr("已有兑换码", "Existing codes"), list));
   }
-  const tabs = ["overview", "users", "promos"];
-  async function select(i) {
-    await [overview, users, promos][i]();
-    nav.hidden = false;
-    [...nav.children].forEach((b, j) => b.setAttribute("aria-pressed", String(i === j)));
-    const url = new URL(location.href);
-    if (i) url.searchParams.set("tab", tabs[i]);
-    else url.searchParams.delete("tab");
-    history.replaceState(null, "", url);
+  // Real links keep direct URLs, modified clicks and browser history in sync.
+  const tab = new URLSearchParams(location.search).get("tab");
+  const section = tab === "users" || tab === "promos" ? tab : "overview";
+  const current = nav.querySelector('[data-section="' + section + '"]');
+  current.setAttribute("aria-current", "page");
+  if (section !== "overview") {
     for (const link of document.querySelectorAll(".lang-sw a[data-pd-lang]")) {
       const target = new URL(link.href);
-      if (i) target.searchParams.set("tab", tabs[i]);
-      else target.searchParams.delete("tab");
+      target.searchParams.set("tab", section);
       link.href = target;
     }
   }
-  [...nav.children].forEach((b, i) => {
-    if (en) b.textContent = ["Overview", "Users", "Promo codes"][i];
-    b.onclick = () => run(() => select(i));
-  });
+  nav.onkeydown = event => {
+    if (event.key === " " && event.target.matches("a")) {
+      event.preventDefault();
+      if (!event.repeat) event.target.click();
+    }
+  };
   run(async () => {
     notice.textContent = tr("正在验证权限…", "Checking permissions…");
     const response = await fetch(api + "/me", { credentials: "include", cache: "no-store" });
@@ -307,8 +314,13 @@ function privateAccount(api, zhTitle, enTitle) {
     viewer = (await response.json()).user;
     if (viewer?.is_admin !== true) throw new Response(null, { status: viewer ? 403 : 401 });
     display(viewer, true);
-    const tab = new URLSearchParams(location.search).get("tab");
-    await select(Math.max(0, tabs.indexOf(tab)));
+    nav.hidden = false;
+    const bounds = nav.getBoundingClientRect();
+    const active = current.getBoundingClientRect();
+    if (active.right > bounds.right) nav.scrollLeft += Math.ceil(active.right - bounds.right);
+    else if (active.left < bounds.left) nav.scrollLeft -= Math.ceil(bounds.left - active.left);
+    notice.textContent = tr("正在加载…", "Loading…");
+    await { overview, users, promos }[section]();
     notice.textContent = "";
   });
 })();
@@ -408,14 +420,12 @@ if (document.documentElement.lang === "en") {
     placeTools();
     desktop.addEventListener("change", placeTools);
 
-    // Reuse the bottom tabs' line art. Deep Dives has no mobile tab.
+    // Reuse the bottom tabs' line art.
     document.querySelectorAll(".mobile-nav [data-tab]").forEach(function (tab) {
       var key = tab.dataset.tab;
-      var link = key === "library" ? nav.querySelector(".rail-library") : $("nav-" + key);
+      var link = key === "library" ? nav.querySelector(".rail-library") : $(key === "deep" ? "nav-deep-readings" : "nav-" + key);
       link.prepend(tab.querySelector("svg").cloneNode(true));
     });
-    $("nav-deep-readings").insertAdjacentHTML("afterbegin",
-      '<svg aria-hidden="true" viewBox="0 0 24 24"><path d="' + bookPath + '"/></svg>');
   }
   setupRail();
 

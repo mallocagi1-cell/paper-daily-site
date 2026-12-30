@@ -41,7 +41,7 @@
     if (track !== AI.track || !p || !p.subarea) return "";
     const L = (AI.subarea_labels || {})[p.subarea];
     if (!L) return "";
-    return '<span class="chip sub" title="' + escapeHtml(TR("AI 搜索子方向 · " + L.en, "AI Search sub-area · " + L.zh)) + '">' + escapeHtml(TR(L.zh, L.en)) + "</span>";
+    return '<span class="chip sub" title="' + escapeHtml(TR("AI 搜索子方向 · " + L.en, "AI Search sub-area · " + L.en)) + '">' + escapeHtml(TR(L.zh, L.en)) + "</span>";
   }
   function trackTitle(t) { return TRACK_DESC[t] ? ' title="' + escapeHtml(TRACK_DESC[t]) + '"' : ""; }
   const SOURCE_LABELS = {
@@ -188,7 +188,7 @@
       cta = '<a class="dr-read-link dive-cta" href="' + dive + '" aria-label="' + TR("阅读深度解读", "Read deep dive") + '">' +
         DAILY_OWL + '<span class="lbl">' + TR("深度解读", "Deep read") + '<span class="ar">→</span></span></a>';
     }
-    return '<div class="row-foot"><div class="foot-links"><span>' + authors + '</span>' + source + '</div>' + cta + '</div>';
+    return '<div class="row-foot"><div class="foot-links"><span>' + authors + '</span>' + source + '</div><div class="card-actions">' + cta + '</div></div>';
   }
 
   // ---------- routes (clean URLs, 2026-10-26) ----------
@@ -302,15 +302,20 @@
     };
   }
 
-  function dailyRow(p, i, track) {
+  function dailyDive(p) {
     const dr = p.deep_reading;
-    const dive = dr && dr.slug && (!dr.status || dr.status === "completed") ? deepPath(dr.slug) : "";
+    return dr && dr.slug && (!dr.status || dr.status === "completed") ? deepPath(dr.slug) : "";
+  }
+
+  function dailyRow(p, i, track) {
+    const dive = dailyDive(p);
     const titles = cardTitles(p);
     const summary = (p.summary || p.key_insight || "").replace(/<mark>(.+?)<\/mark>/g, "==$1==");
     return '<article class="daily-paper ' + (i ? "item " : "lead ") + trackClass(track) +
       '" id="paper-' + escapeHtml(pidOf(p, i)) + '" ' + paperAttrs(p, track) + ' data-card>' +
-      '<div class="top"><span class="idx">' + pad2(i + 1) + (i ? "" : TR(" · 今日必读", " · Lead Story")) +
-      '</span><span class="score">' + fmt2(p.total_score == null ? p.adjusted_score : p.total_score) + ' / 5</span>' +
+      '<div class="top"><span class="idx">' + pad2(i + 1) + '</span>' +
+      (i ? "" : '<span class="lead-tag">' + TR("今日必读", "Lead Story") + '</span>') +
+      '<span class="score">' + fmt2(p.total_score == null ? p.adjusted_score : p.total_score) + ' / 5</span>' +
       (i && dive ? '<span class="deep-tag">' + TR("深度解读", "Deep dive") + '</span>' : "") +
       '<time>' + escapeHtml(p.published) + '</time></div><h2>' +
       cardTitle(titles.heading, dive, p.url) + '</h2>' + titles.subtitle +
@@ -320,9 +325,14 @@
   function renderReportBody(report, r) {
     const papers = (report.papers || []).filter(p => p.card_status !== "withheld");
     let out = "";
-    if (papers.length > 3) {
-      out += '<details class="issue-toc"><summary>' + TR("本期目录", "Contents") + ' (' +
-        papers.length + ')</summary><ol>' +
+    const n = papers.length;
+    const dives = papers.filter(p => dailyDive(p)).length;
+    const stats = TR(n + " 篇精选 · " + dives + " 篇深读",
+      n + (n === 1 ? " pick" : " picks") + " · " + dives + (dives === 1 ? " deep dive" : " deep dives"));
+    const brief = '<span class="brief"><b>' + TR("HOOT 导读", "HOOT") + '</b>' + stats + '</span>';
+    if (n && n <= 3) out = '<div class="brief-strip">' + brief + '</div>';
+    if (n > 3) {
+      out += '<details class="issue-toc"><summary>' + brief + TR("本期目录", "Contents") + '</summary><ol>' +
         papers.map(function (p, i) {
           return '<li><a class="outline-paper" href="#paper-' + escapeHtml(pidOf(p, i)) + '" title="' + escapeHtml(p.title) + '"><i>' +
             pad2(i + 1) + "</i><span>" + cardTitles(p).heading + "</span></a></li>";
@@ -963,7 +973,7 @@
   // ---------- 周榜 (weekly ranking) ----------
   // Precomputed at build time (weekly/<monday>.json, index in data.json "weeks"):
   // Mon–Sun weeks, per track dedupe by arXiv id / URL / title, adjusted_score desc then
-  // total_score desc, top N papers. Top 3 = gold/silver/bronze podium, then ranked list.
+  // total_score desc, top N papers. Top 3 = featured entries, then ranked list.
   let weekCache = {};
   function todayShanghai() {
     try {
@@ -1102,12 +1112,13 @@
     const chips = venueHtml(paper) + subareaHtml(paper, track) + compHtml(paper, 3).map(function (c) { return '<span class="chip">' + c + "</span>"; }).join("");
     const dl = dimLine(paper.scores);
     const titles = cardTitles(paper);
-    const first = paper.best_date ? TR("首见 ", "First seen ") + escapeHtml(shortDay(paper.best_date)) : "";
+    const date = paper.best_date || paper.appearances?.[0]?.date || "";
     return {
       pid: pid,
+      rankDate: date ? '<time class="rank-date" datetime="' + escapeHtml(date) + '">' + escapeHtml(date.slice(5)) + '</time>' : "",
       chips: chips,
       scoreLine: '<div class="weekly-score-line">' + escapeHtml(scoreLine) + "</div>",
-      meta: '<div class="foot">' + [first, escapeHtml(paperSource(paper)), paper.published ? escapeHtml(paper.published) : ""]
+      meta: '<div class="foot">' + [escapeHtml(paperSource(paper)), paper.published ? escapeHtml(paper.published) : ""]
         .filter(Boolean).join(" · ") + (dl ? ' · <span class="score-detail">' + dl + "</span>" : "") + "</div>",
       apps: TR('<div class="dr-appearances weekly-appearances">出现于日报：', '<div class="dr-appearances weekly-appearances">Appeared in: ') + apps + "</div>",
       title: cardTitle(titles.heading, dive, paper.url),
@@ -1123,8 +1134,8 @@
     const sum = paper.summary ? (n === 1 ? "<p>" + hlText(escapeHtml(paper.summary)) + "</p>" : xpBlock("<p>" + hlText(escapeHtml(paper.summary)) + "</p>", "sum")) : "";
     return (
       '<div class="pod g' + n + " weekly-card " + trackClass(track) + '" id="paper-' + escapeHtml(k.pid) + '" ' + paperAttrs(paper, track) + ' data-card>' +
-      '<div class="ph"><span class="medal m' + n + ' weekly-rank weekly-rank-' + n + '">' + n + TR('</span><span class="big badge" title="周榜排序分 (adjusted_score，缺失时为 total_score)">', '</span><span class="big badge" title="Weekly rank score (adjusted_score, else total_score)">') +
-      fmt2(paper.rank_score) + "</span></div>" +
+      '<div class="ph"><span class="medal m' + n + ' weekly-rank weekly-rank-' + n + '">' + pad2(n) + TR('</span><span class="big badge" title="周榜排序分 (adjusted_score，缺失时为 total_score)">', '</span><span class="big badge" title="Weekly rank score (adjusted_score, else total_score)">') +
+      fmt2(paper.rank_score) + "</span>" + k.rankDate + "</div>" +
       '<h4 class="card-title">' + k.title + "</h4>" + k.subtitle +
       (k.chips ? "<div>" + k.chips + "</div>" : "") +
       '<div class="paper-body">' + sum + "</div>" +
@@ -1139,7 +1150,7 @@
     const body = (paper.summary ? "<p>" + hlText(escapeHtml(paper.summary)) + "</p>" : "") + ins;
     return (
       '<div class="rr weekly-card ' + trackClass(track) + '" id="paper-' + escapeHtml(k.pid) + '" ' + paperAttrs(paper, track) + ' data-card>' +
-      '<span class="weekly-rank weekly-rank-' + escapeHtml(paper.weekly_rank) + '">' + escapeHtml(paper.weekly_rank) + "</span>" +
+      '<span class="weekly-rank weekly-rank-' + escapeHtml(paper.weekly_rank) + '">' + pad2(paper.weekly_rank) + "</span>" + k.rankDate +
       '<div class="rr-body"><h5 class="card-title">' + k.title + "</h5>" + k.subtitle +
       (k.chips ? "<div>" + k.chips + "</div>" : "") + k.meta +
       (body ? '<div class="paper-body">' + xpBlock(body, "sum") + "</div>" : "") +

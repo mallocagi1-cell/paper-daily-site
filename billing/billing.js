@@ -3,6 +3,11 @@ function privateAccount(api, zhTitle, enTitle) {
   const $ = selector => document.querySelector(selector);
   const notice = $("#notice");
   let lang = new URLSearchParams(location.search).get("lang");
+  // A Chinese console link has no query parameter, even after a previous English visit.
+  if (!lang && $("#pd-admin") && document.referrer.startsWith(location.origin + "/")) {
+    const source = new URL(document.referrer);
+    if (!source.pathname.startsWith("/en/") && source.searchParams.get("lang") !== "en") lang = "zh";
+  }
   try { lang ||= localStorage.getItem("pd-lang"); } catch { /* Storage may be disabled. */ }
   const en = lang === "en" || (!lang && document.referrer.startsWith(location.origin + "/en/"));
   const tr = (zh, english) => en ? english : zh;
@@ -12,11 +17,13 @@ function privateAccount(api, zhTitle, enTitle) {
   if (en) {
     document.body.classList.add("lang-en");
     const template = $("#private-en").content;
+    $(".pd-admin-nav")?.replaceWith(template.querySelector(".pd-admin-nav"));
     $(".navwrap").replaceWith(template.querySelector(".navwrap"));
     $(".mobile-nav").replaceWith(template.querySelector(".mobile-nav"));
     $(".site-foot").replaceWith(template.querySelector(".site-foot"));
   }
   $("#private-en").remove();
+  document.body.classList.add("locale-ready");
   const profile = $("#pd-profile"), menu = $("#pd-menu"), login = $(".pd-account [data-login]");
   const loginURL = api + "/auth/google/start?" + new URLSearchParams({ origin: location.origin, next: location.pathname });
   login.removeAttribute("aria-haspopup");
@@ -48,6 +55,8 @@ function privateAccount(api, zhTitle, enTitle) {
     session = { id: user?.id, admin };
     showMenu(false);
     const items = $("#pd-admin-items");
+    const nav = $(".pd-admin-nav");
+    if (nav && (!user || admin !== true)) nav.hidden = true;
     items.replaceChildren();
     if (user && admin === true) items.append($("#pd-admin-menu").content.cloneNode(true));
     const name = user?.display_name || user?.name || user?.email || user?.id || "";
@@ -65,7 +74,7 @@ function privateAccount(api, zhTitle, enTitle) {
     if (!current) return;
     try {
       const response = await fetch(api + "/me", { credentials: "include", cache: "no-store" });
-      if (!response.ok && response.status !== 401) return;
+      if (!response.ok && ![401, 403].includes(response.status)) return;
       const user = response.ok ? (await response.json()).user : null;
       if (session === current &&
           (user?.id !== current.id || (user?.is_admin === true) !== current.admin)) {
@@ -306,14 +315,12 @@ if (document.documentElement.lang === "en") {
     placeTools();
     desktop.addEventListener("change", placeTools);
 
-    // Reuse the bottom tabs' line art. Deep Dives has no mobile tab.
+    // Reuse the bottom tabs' line art.
     document.querySelectorAll(".mobile-nav [data-tab]").forEach(function (tab) {
       var key = tab.dataset.tab;
-      var link = key === "library" ? nav.querySelector(".rail-library") : $("nav-" + key);
+      var link = key === "library" ? nav.querySelector(".rail-library") : $(key === "deep" ? "nav-deep-readings" : "nav-" + key);
       link.prepend(tab.querySelector("svg").cloneNode(true));
     });
-    $("nav-deep-readings").insertAdjacentHTML("afterbegin",
-      '<svg aria-hidden="true" viewBox="0 0 24 24"><path d="' + bookPath + '"/></svg>');
   }
   setupRail();
 
