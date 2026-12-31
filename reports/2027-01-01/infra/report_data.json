@@ -1,0 +1,714 @@
+{
+  "date": "2027-01-01",
+  "track": "infra",
+  "scenario": "今天聚焦分离式大模型服务、KV cache 优化与投机解码，并涵盖混合架构推理和工业生成式检索。服务调度方面，GenNova 分离计算与状态以提升服务效率，ReTempo 在演化知识库上支持截止时间感知的共享检索 RAG 服务，另一篇面向分离式智能体服务研究闭环路由与复用价值缓存管理。缓存与推理方面，WaveFit 为 INT4 KV cache 解码注意力做波次感知切分，一篇工作探索免训练三比特 KV cache 变换编码，InvariKV 为长推理链构建快速位级可复现推理系统。投机解码方面，GGUFlash 为量化 GGUF 模型提供快速无损投机解码，另一篇分析 MoE 模型的剩余加速空间。此外，MambaMolt 用迭代 SVD 低秩截断优化混合 Mamba 内存，还有一篇探讨预训练大模型转向工业生成式检索的适配、个性化与效率。",
+  "stats": {
+    "papers_scored": 87,
+    "papers_selected": 10,
+    "score_min": 3.65,
+    "score_max": 4.4
+  },
+  "papers": [
+    {
+      "id": "arxiv:2612.47942",
+      "title": "ReTempo: Deadline-Aware RAG Serving with Shared Retrieval over Evolving Knowledge Bases",
+      "url": "https://arxiv.org/abs/2612.47942",
+      "authors": "Xijiang Shen, Aoli Zhu, Yanbo Tan, Xiyuan Hu, Huailiang Tan",
+      "source": "arxiv",
+      "published": "2026-12-31",
+      "scores": {
+        "business_relevance": 5,
+        "technical_novelty": 4,
+        "practicality": 4,
+        "evidence_quality": 4,
+        "timeliness": 5
+      },
+      "track_fit": "core",
+      "track_penalty": 0,
+      "total_score": 4.4,
+      "preference_bonus": 0.1,
+      "adjusted_score": 4.5,
+      "company": [
+        "Hunan University",
+        "Shanghai Jiao Tong University"
+      ],
+      "abstract": "Retrieval-augmented generation (RAG) lets large language models answer questions using a continuously updated knowledge base. Frequent updates and concurrent retrieval strain the system. Requests can share the work of updating and searching the knowledge base, but they still compete for limited inference resources. Sharing this work may therefore have little effect on end-to-end answer latency. We present ReTempo, a deadline-aware RAG serving system that exploits sharing to deliver more complete answers on time. ReTempo divides scans between a CPU and a data processing unit (DPU) by index partition to avoid redundant reads. To schedule updates, it predicts how each document's publication time affects the completion times of the requests that depend on it. For generation admission, it uses rolling-horizon optimization to account for interference among requests and upper-bound pruning to reduce decision overhead. In experiments with a 10-million-vector index, retrieval on physical hardware, and trace replay of model computation, ReTempo achieves end-to-end speedups of up to 16.66x over LangChain and 17.62x over RoutIR. Even when LangChain has the same heterogeneous shared retrieval capabilities, ReTempo achieves an average end-to-end speedup of 1.76x across three generation models and raises the on-time answer rate from 39.9% to 56.1%.",
+      "summary": "知识库持续更新的 RAG 里，文档入库和并发查询抢一套 IVF 索引，就算共享扫描把检索做快了，完整回答仍常超时。论文发现，==检索准时不等于回答能准时完成==，按到达顺序更新容易卡住等新文档的问答。拿到证据后，新请求的 Prefill 可能拖慢 GPU 上的 Decode，让快写完的回答错过时限。ReTempo 按分区让 CPU-DPU 协同扫描并随负载分工，再==按预计完结时间统筹更新和生成准入==。就算 LangChain 用同样的检索，新系统在三个模型上仍平均加速 1.76 倍，按时回答率从 39.9% 升到 56.1%。",
+      "key_insight": "",
+      "card_status": "done",
+      "rank": 1,
+      "headline_zh": "知识库持续更新的 RAG 检索提速仍常超时，ReTempo 统筹更新与生成准入",
+      "company_logos": [
+        {
+          "name": "Hunan University",
+          "logo": null,
+          "hue": 56
+        },
+        {
+          "name": "Shanghai Jiao Tong University",
+          "logo": "logos/sjtu.png",
+          "hue": 323
+        }
+      ]
+    },
+    {
+      "id": "arxiv:2612.48743",
+      "title": "GGUFlash: An Inference Engine for Fast, Lossless Speculative Decoding of Quantized GGUF LLMs",
+      "url": "https://arxiv.org/abs/2612.48743",
+      "authors": "Chi Liu, Xin Chen, Yuchuan Weng, Srinivasan Manoharan",
+      "source": "arxiv",
+      "published": "2026-12-31",
+      "scores": {
+        "business_relevance": 4,
+        "technical_novelty": 4,
+        "practicality": 5,
+        "evidence_quality": 4,
+        "timeliness": 5
+      },
+      "track_fit": "core",
+      "track_penalty": 0,
+      "total_score": 4.35,
+      "preference_bonus": 0.1,
+      "adjusted_score": 4.45,
+      "company": [
+        "PayPal"
+      ],
+      "abstract": "Quantized GGUF checkpoints are widely used to deploy open-weight large language models (LLMs), yet single-stream autoregressive decoding remains memory-bandwidth-bound by per-token weight reads. Speculative decoding amortizes this cost across candidate blocks, but on modern hybrid architectures, parallel multi-row verification can alter floating-point reductions and corrupt in-place recurrent states upon draft rejection, silently changing outputs. To address this limitation, we present GGUFlash, an open-source CUDA inference engine for fast and strictly lossless speculative decoding on GGUF models. GGUFlash combines load-time INT8 tensor-core weight repacking with row-invariant reductions, position-keyed sampling, and tape-and-fold recurrent state rollback across dense, Gated DeltaNet hybrid, and Mixture-of-Experts (MoE) architectures. Evaluations on NVIDIA H100 show that GGUFlash outperforms plain llama.cpp by 2.96-6.21x, llama.cpp with native DFlash(2) by 1.29-1.88x, and llama.cpp long-prompt prefill by 2.0-3.8x (2.16-4.40x over its own plain decoder), with 100% token-identical outputs. GGUFlash is available on GitHub and PyPI.",
+      "summary": "给 GGUF 量化模型上投机解码，一次并行验证多个候选 token 能摊薄显存读权重的开销，却容易悄悄改掉原本的输出。因为并行验证的行数一变，GPU 的浮点累加顺序会变化，采样时消耗的随机数也会错位。在 Gated DeltaNet 这类带循环层的架构里，被拒绝的草稿还会原地覆盖状态，污染后续生成。PayPal 开源的 CUDA 引擎 GGUFlash 在加载时重排权重让多行共享读取，并==固定累加顺序、按位置绑定随机数==。遇到循环层，它先把候选更新记在临时区，==只把通过验证的部分写回状态==。在 H100 上测试三款涵盖稠密、循环混合与 MoE 的 Qwen 模型，它的解码速度是普通 llama.cpp 的 2.96 到 6.21 倍，也快过原生 DFlash 方案。在三款 GPU 的 5400 次同配置贪心与采样测试里，输出和普通解码逐 token 完全一致。",
+      "key_insight": "",
+      "card_status": "done",
+      "rank": 2,
+      "headline_zh": "GGUF 量化模型上投机解码容易悄悄改掉输出，PayPal 开源无损引擎 GGUFlash",
+      "company_logos": [
+        {
+          "name": "PayPal",
+          "logo": "logos/paypal.png",
+          "hue": 80
+        }
+      ]
+    },
+    {
+      "id": "arxiv:2612.48034",
+      "title": "WaveFit: Wave-Aware Split Selection for INT4 KV-Cache Decode Attention",
+      "url": "https://arxiv.org/abs/2612.48034",
+      "authors": "Hung-Wei Lai, Chih-Chung Hsu",
+      "source": "arxiv",
+      "published": "2026-12-31",
+      "scores": {
+        "business_relevance": 4,
+        "technical_novelty": 4,
+        "practicality": 4,
+        "evidence_quality": 4,
+        "timeliness": 5
+      },
+      "track_fit": "core",
+      "track_penalty": 0,
+      "total_score": 4.1,
+      "preference_bonus": 0.1,
+      "adjusted_score": 4.2,
+      "company": [
+        "National Yang Ming Chiao Tung University"
+      ],
+      "abstract": "Quantizing the key-value (KV) cache to 4 bits substantially reduces memory traffic during large language model decoding. However, the resulting speedup depends on how the GPU distributes work across sequences. In large batches with mixed sequence lengths, existing attention kernels often restrict thread blocks to a single execution wave. This limits the parallelism available to long sequences and leaves much of the GPU idle once shorter sequences finish. We present WaveFit, an INT4 decode attention kernel that adapts parallelism to the sequence lengths in each batch. WaveFit uses smaller thread blocks to double the number of blocks that can execute concurrently on an NVIDIA H200. Its wave-aware split selection assigns more blocks to longer sequences and predicts when the additional parallelism outweighs the cost of extra execution waves and reductions. Across 94 large mixed-length batches, WaveFit achieves a median kernel speedup of 2.87x over FOSCAR. Median effective KV bandwidth rises from 1.56 to 3.89 TB/s. Ablation experiments show that wave-aware split selection contributes most of the performance gain, raising the cumulative speedup from 1.10x with the kernel alone to 2.62x. In vLLM, WaveFit delivers 1.65-1.85x the throughput of FOSCAR when long contexts fill the KV cache.",
+      "summary": "大 batch 混排长短序列做 decode 时，现有 INT4 KV cache 算子常只按一轮 GPU 并行排任务，长序列分到的线程块太少，短序列算完后算力大量空等。WaveFit 先==缩小线程块把单轮并发翻倍==，再按长度切分，并==用耗时模型决定何时多开几轮并行==，只在收益盖过额外轮次和归并开销时才多切。实测中，它把有效 KV 带宽中位数从 FOSCAR 的 1.56 拉到 3.89 TB/s，算子中位速度是前者的 2.87 倍。大部分提速来自切分调度，长上下文占满缓存时 vLLM 吞吐也明显提升。",
+      "key_insight": "",
+      "card_status": "done",
+      "rank": 3,
+      "headline_zh": "长短混排下 INT4 KV cache 跑不满带宽，卡在反量化还是调度？",
+      "company_logos": [
+        {
+          "name": "National Yang Ming Chiao Tung University",
+          "logo": null,
+          "hue": 322
+        }
+      ]
+    },
+    {
+      "id": "arxiv:2612.49014",
+      "title": "Three Bits Are Enough: Training-Free Transform Coding of the Key-Value Cache",
+      "url": "https://arxiv.org/abs/2612.49014",
+      "authors": "Juan Aparicio, Xavier Barber, Juanjo Milla",
+      "source": "arxiv",
+      "published": "2026-12-31",
+      "scores": {
+        "business_relevance": 4,
+        "technical_novelty": 4,
+        "practicality": 4,
+        "evidence_quality": 4,
+        "timeliness": 5
+      },
+      "track_fit": "core",
+      "track_penalty": 0,
+      "total_score": 4.1,
+      "preference_bonus": 0.1,
+      "adjusted_score": 4.2,
+      "company": [
+        "Miguel Hernández University"
+      ],
+      "abstract": "The key-value (KV) cache dominates the memory of long-context inference and is increasingly stored and shared across memory tiers. We present FaP, a training-free transform coder for the KV cache. Tokens of different kinds, such as attention sinks, delimiters and ordinary content, have different statistics, so no single basis suits them all. The coder therefore learns several principal-component bases per layer and codes each token in the one that represents it with the least error. Keys are coded in coordinates compatible with the rotary position embedding (RoPE) and weighted by how much the queries use each direction. FaP then gives each coefficient between 0 and 8 bits, choosing the split that minimises the measured distortion within the bit budget (a Lagrangian rule), and charges every piece of metadata to that budget. We compare it with five published methods under the same prefill, calibration data and bit accounting. The recipe was frozen on four development models and run unchanged on five instruction-tuned models not used in development, one from a new family. At 3 bits, FaP keeps 73-83% of LongBench answers identical to the uncompressed model, against 58-76% for AATC, the strongest published transform coder. The gap is significant on every model after Holm correction, and also at 2.7 bits and under chunked prefill. FaP wins all 20 comparisons with four 3-3.5-bit baselines (KVTC, WUSH-KV, KIVI-style, Hadamard-int3). In official LongBench score we detect no difference from the uncompressed model, nor from FP8, which takes 2.7 times more memory, and FaP stays within 0.6 points of the original on RULER from 4k to 32k tokens. Real byte buffers decode bit-identically at 3.0 bits per element, with a resident cache of 0.19 of fp16. Ablations locate where 3-bit caches fail: metadata cost, attention sinks away from position 0, unseen vocabulary in the first layer, and value sinks.",
+      "summary": "长上下文推理时，KV cache 容易占满显存，线上大多停在 FP8，免训练压到 3 bit 输出就常走样。论文发现，主要卡在两处：传统缩放参数吃掉太多预算，少数异常值和首层未见词被截断后也会破坏注意力。作者提出免训练编码器 FaP，按主成分重要性分配比特并==把元数据压到极低==，个别向量远超校准范围时才走==高精度逃生通道==。在五个未参与开发的模型上，计入全部元数据后，它在 LongBench 上让 73%–83% 的回答与原模型逐字一致，得分也未测出差异，一致率高于同类方案。不过目前还没实现融合算子，线上加速仍待验证。",
+      "key_insight": "",
+      "card_status": "done",
+      "rank": 4,
+      "headline_zh": "控住元数据与异常截断，KV cache 压到 3 bit 也能保住输出一致性：FaP",
+      "company_logos": [
+        {
+          "name": "Miguel Hernández University",
+          "logo": null,
+          "hue": 165
+        }
+      ]
+    },
+    {
+      "id": "arxiv:2612.48404",
+      "title": "From Pretrained LLMs to Industrial Generative Retrieval: Adaptation, Personalization, and Efficiency",
+      "url": "https://arxiv.org/abs/2612.48404",
+      "authors": "Zida Liang, Shuhang Chen, Wencai Ye, Chaoyi Wang, Wenbin Luo, Wenjin Wu, Peng Jiang",
+      "source": "arxiv",
+      "published": "2026-12-31",
+      "scores": {
+        "business_relevance": 4,
+        "technical_novelty": 4,
+        "practicality": 5,
+        "evidence_quality": 5,
+        "timeliness": 5
+      },
+      "track_fit": "off",
+      "track_penalty": 0.8,
+      "total_score": 3.65,
+      "preference_bonus": 0.4,
+      "adjusted_score": 4.05,
+      "company": [
+        "Kuaishou"
+      ],
+      "abstract": "Pretrained large language models (LLMs) offer new opportunities for industrial generative retrieval by generating semantic identifiers (SIDs) directly from user context. However, adapting them to production systems presents three challenges: acquiring domain knowledge and recommendation capabilities while preserving general-purpose abilities, effectively leveraging long textual user profiles under limited input budgets, and supporting high-throughput candidate generation. To address these challenges, we propose KAD, a unified LLM-based framework for industrial generative retrieval. First, WideTuning expands pretrained feed-forward networks with trainable channels to provide additional adaptation capacity. Combined with multi-task continued pretraining and retrieval supervised fine-tuning, it supports SID grounding, domain knowledge acquisition, and personalized retrieval while aiming to limit degradation of pretrained capabilities. Second, we compress long global user profiles into a small set of soft tokens and introduce InterGate, a lightweight interaction-driven gating mechanism that dynamically weights each soft token through intermediate-layer residual fusion. Third, GRBeam enables efficient wide-beam SID generation for hybrid-attention LLMs by exploiting stateless suffix replay to reduce decoding-state memory overhead. An online A/B test on Kuaishou shows that KAD increases revenue by 2.23% in e-commerce advertising scenarios. KAD is now deployed across these scenarios on the Kuaishou App, serving over 400 million users daily. Project page: https://github.com/Greek-Guardian/KADllm.",
+      "summary": "做 Semantic ID 生成式召回时，把几百字的用户长画像拼进输入确实能补足长期兴趣，但单卡吞吐会掉三分之一以上。快手在电商广告框架 KAD 中把长画像离线压成四个向量，不拉长输入，而在中间层用 InterGate，==按当前状态动态加权融进模型==。离线测试中，这样既把吞吐拉回接近不加画像的水平，又让完整编码的命中率从拼文本的 30.1% 升到 33.5%。哪怕编码阶段已经融过画像，解码生成时继续读取它，命中率还能再涨 1.2 个百分点。论文推测，这可能是因为候选路径分叉后，==模型能按已生成前缀调出画像里的不同兴趣==。",
+      "key_insight": "",
+      "card_status": "done",
+      "rank": 5,
+      "headline_zh": "快手电商生成式召回不把长画像拼进输入，却比拼文本更准：KAD 的 InterGate",
+      "company_logos": [
+        {
+          "name": "Kuaishou",
+          "logo": "logos/kuaishou.png",
+          "hue": 21
+        }
+      ]
+    },
+    {
+      "id": "arxiv:2612.47734",
+      "title": "How Much Speedup Is Left for Speculative Decoding on MoE Models?",
+      "url": "https://arxiv.org/abs/2612.47734",
+      "authors": "Hongyu Li, Kuan Liu, Hong Huang, Huimin Lu, Yuan Chen, Xiaoyu Shen",
+      "source": "arxiv",
+      "published": "2026-12-31",
+      "scores": {
+        "business_relevance": 4,
+        "technical_novelty": 3,
+        "practicality": 4,
+        "evidence_quality": 4,
+        "timeliness": 5
+      },
+      "track_fit": "core",
+      "track_penalty": 0,
+      "total_score": 3.85,
+      "preference_bonus": 0.1,
+      "adjusted_score": 3.95,
+      "company": [
+        "City University of Hong Kong",
+        "Eastern Institute of Technology, Ningbo"
+      ],
+      "abstract": "Speculative decoding (SD) accelerates generation as verifying multiple drafted tokens in parallel reuses the weights one decoding step already loads. In a Mixture-of-Experts (MoE) target, the sparsity that makes decoding cheap also limits this reuse: verification loads the union of the experts its tokens select, so a longer draft costs more and can erase the gain. It remains unclear, in any given setting, whether a gain is easier to obtain by predicting more tokens or by making verification cheaper: reported speedups span large gains and outright slowdowns, and the target, the drafter and the deployment differ in almost every study. Therefore, we compare an ideal speedup with drafting free and every token accepted, against the realized speedup of real drafters across six MoE and four dense targets. In the ideal setting, our MoE reaches $50\\%$ of the linear speedup limit when each token selects its own experts and $60\\%$ when all tokens use the same experts, compared with $70-78\\%$ for the two dense targets. With real drafters, verifying twice as many tokens yields about one extra output token per round on both targets, yet realized speedup falls by $10\\%$ on the MoE and rises by $7\\%$ on the 27B dense. Adaptively shortening DFlash drafts on the MoE reduces throughput by $5\\%$ when all experts are on the GPU but improves it by $45\\%$ when all experts are offloaded. Based on our finding, we recommend tuning the drafter and block length at the batch size when all experts fit on the GPU and, under partial offloading, allocating GPU memory first to the layers that activate the most distinct experts.",
+      "summary": "用 Speculative Decoding 加速时，稠密模型并行验证多个 token 能复用权重，但 MoE 各位置激活不同专家，被拒草稿也会多加载权重，很容易抵消加速。论文对比多款模型，发现==优化重点取决于专家放在哪==。文本 MTP 测试中，全在 GPU 时，额外专家只占与理想加速差距的 13%，瓶颈在草稿耗时和接受长度；全卸载到内存后占比升到 73%。用 DFlash 动态缩短草稿，全驻留时吞吐下降，全卸载时却提升 45%。全在显存时应按批量调优草稿和块长；部分卸载的单请求测试中，==优先把激活专家最多的层留在显存==，快过默认放置的被测无损方法。",
+      "key_insight": "",
+      "card_status": "done",
+      "rank": 6,
+      "headline_zh": "MoE 推理用 Speculative Decoding 加速，专家在显存还是内存决定优化重点",
+      "company_logos": [
+        {
+          "name": "City University of Hong Kong",
+          "logo": "logos/cityu.png",
+          "hue": 20
+        },
+        {
+          "name": "Eastern Institute of Technology, Ningbo",
+          "logo": null,
+          "hue": 56
+        }
+      ]
+    },
+    {
+      "id": "arxiv:2612.48839",
+      "title": "InvariKV: A Fast, Bit-Reproducible Inference System for Long Reasoning Chains",
+      "url": "https://arxiv.org/abs/2612.48839",
+      "authors": "Shankai Chen, Jun Ouyang, Zixiao Jin, Xin Dong, Siyu Zhu, Haisheng Fu, Jiachun Liao, Yang He, Jie Liang",
+      "source": "arxiv",
+      "published": "2026-12-31",
+      "scores": {
+        "business_relevance": 4,
+        "technical_novelty": 4,
+        "practicality": 3,
+        "evidence_quality": 4,
+        "timeliness": 5
+      },
+      "track_fit": "core",
+      "track_penalty": 0,
+      "total_score": 3.85,
+      "preference_bonus": 0.05,
+      "adjusted_score": 3.9,
+      "company": [
+        "Eastern Institute of Technology",
+        "University of Pennsylvania",
+        "University of British Columbia",
+        "University of Science and Technology of China"
+      ],
+      "abstract": "Serving engines now offer reproducible inference: a request and seed give the same output at any load. It matters most on long reasoning chains, where load alone moves a 4B model's AIME score in vLLM between 38 and 47 of 60, but it costs speed: there vLLM's and SGLang's reproducible modes hold only if concurrency is capped to avoid preemption, and are then 8-10x slower than vLLM's fastest mode. Compressed KV caches, speculative decoding and dynamic scheduling would win the speed back, but together make outputs depend on the schedule: even with batch-invariant numerics, all 45 AIME chains that evict diverge when the tokens per step change. With reproducibility as the design constraint, InvariKV co-designs a 4-bit evicting cache, a multi-position kernel and scheduling for schedule invariance: the cache state depends only on committed tokens. We prove this makes speculation exact and give five sufficient rules, all needed in ablation; the three for the cache cost 3% of throughput. At a preset slot count, outputs are bit-identical across loads, step sizes and preemption in every test, on six models and up to 64k tokens. At 4B, InvariKV is 1.59-1.68x faster than our engine with an FP8 cache, which is also reproducible. On long chains under memory pressure, it even beats vLLM's fastest, non-reproducible mode by 1.08-1.32x. Seed-averaged accuracy stays within 1.1 points of a full cache.",
+      "summary": "推理模型跑长链时，负载一变，同一请求就可能算出不同答案，但现有引擎为了复现只能限制并发避免抢占重算，速度慢好几倍。想靠压缩 KV Cache 和每步验证多个草稿提速，缓存量化和淘汰却会跟着步长和被拒草稿走，哪怕算子不受批大小影响，输出仍会分叉。InvariKV 改造了缓存、算子和调度，==让缓存只按已提交内容和绝对位置更新==，显存不够时换出或暂停而非重算。预设槽位数下，它==跨负载保持比特级一致==。长链显存吃紧时，吞吐是 vLLM 最快非复现模式的 1.08–1.32 倍，平均准确率与完整缓存差距在 1.1 个百分点内。",
+      "key_insight": "",
+      "card_status": "done",
+      "rank": 7,
+      "headline_zh": "长推理链开了 KV Cache 压缩和草稿验证，换个并发负载还能输出一致吗？",
+      "company_logos": [
+        {
+          "name": "Eastern Institute of Technology",
+          "logo": null,
+          "hue": 241
+        },
+        {
+          "name": "University of Pennsylvania",
+          "logo": "logos/university-of-pennsylvania.png",
+          "hue": 69
+        },
+        {
+          "name": "University of British Columbia",
+          "logo": "logos/university-of-british-columbia.png",
+          "hue": 240
+        },
+        {
+          "name": "University of Science and Technology of China",
+          "logo": null,
+          "hue": 112
+        }
+      ]
+    },
+    {
+      "id": "arxiv:2612.47964",
+      "title": "GenNova: Compute--State Disaggregation for Efficient LLM Serving",
+      "url": "https://arxiv.org/abs/2612.47964",
+      "authors": "Jingyuan Tian, Shuhao Zhang, Xiaofei Liao",
+      "source": "arxiv",
+      "published": "2026-12-31",
+      "scores": {
+        "business_relevance": 4,
+        "technical_novelty": 4,
+        "practicality": 3,
+        "evidence_quality": 4,
+        "timeliness": 5
+      },
+      "track_fit": "core",
+      "track_penalty": 0,
+      "total_score": 3.85,
+      "preference_bonus": 0.05,
+      "adjusted_score": 3.9,
+      "company": [
+        "HUST"
+      ],
+      "abstract": "Multi-turn language model serving must make session history available as users or tools return while keeping device memory free for active batches. We introduce compute--state (CS) disaggregation, which schedules computation and state maintenance independently. Each batch waits for its own state, and each copy remains allocated until its accesses finish. GenNova implements this design on Ascend using captured graphs and native transfers with shared state addressing. In paired tests on the same runtime, enabling CS increased throughput by geometric-mean factors of 1.33 at 64 sessions and 1.18 at 96, with longer first-token waits at 64. In 27 externally clocked runs, GenNova, vLLM and SGLang met the joint completion and latency target in nine, nine and six runs, respectively. GenNova led both baselines in throughput at all six concurrency settings on three of four models. The repaired Qwen runtime answered 9,576 of 12,032 MMLU-Pro questions correctly.",
+      "summary": "做多轮对话或工具调用推理时，把暂停会话的 KV Cache 等状态卸载到宿主机内存虽然能省显存，但如果计算和状态搬运绑在一起调度，已经就绪的批次就得跟着等其他会话搬完。华中科大在昇腾上实现的 GenNova 把计算和状态维护拆成两条独立循环，==每个批次只等自己依赖的状态就绪，每份状态副本在访问结束后立刻回收==。在同一套 Qwen3.5 运行时的配对测试里，开启这项机制在 64 个会话下把输出吞吐平均提到原来的 1.33 倍，但==吞吐上去的同时，每组对比的首字尾延迟也随之拉长==。单卡实测还表明，只有要恢复的状态留在宿主机锁页内存里，计算、恢复和备份才能三路重叠，一旦退到内存映射文件，宿主机读取开销就会打破这种重叠。",
+      "key_insight": "",
+      "card_status": "done",
+      "rank": 8,
+      "headline_zh": "把多轮推理的计算和状态搬运拆开调度，吞吐上去了但首字等待变长，GenNova 实测",
+      "company_logos": [
+        {
+          "name": "HUST",
+          "logo": "logos/hust.png",
+          "hue": 193
+        }
+      ]
+    },
+    {
+      "id": "arxiv:2612.48579",
+      "title": "MambaMolt: Low-Rank Recurrent State Truncation with Iterative SVD Update for Memory-Efficient Hybrid Mamba Inference",
+      "url": "https://arxiv.org/abs/2612.48579",
+      "authors": "Woojin Hyun, Yongwoo Lee, Sangjin Kim",
+      "source": "arxiv",
+      "published": "2026-12-31",
+      "scores": {
+        "business_relevance": 3,
+        "technical_novelty": 4,
+        "practicality": 4,
+        "evidence_quality": 4,
+        "timeliness": 5
+      },
+      "track_fit": "core",
+      "track_penalty": 0,
+      "total_score": 3.8,
+      "preference_bonus": 0.05,
+      "adjusted_score": 3.85,
+      "company": [
+        "GIST",
+        "DGIST"
+      ],
+      "abstract": "Hybrid language models reduce KV cache growth through recurrent layers, yet per-request recurrent states can dominate GPU memory in large-batch serving. State quantization reduces storage but can discard small updates through repeated rounding. We observe that recurrent state energy concentrates in a few singular directions that evolve during decoding, and that singular values alone do not fully capture their importance for future outputs. We propose MambaMolt, which exploits scalar decay and rank-one writes to update low-rank factors through incremental SVD without dense reconstruction. Readout-Weighted Truncation (RWT) incorporates future readout importance when enabled by model-level calibration, while Head-Wise Rank Calibration (HRC) allocates ranks according to head sensitivity. We combine numerical stabilization with mixed-precision factor storage and implement readout-first kernel fusion to reduce decoding overhead. With HRC at mean rank 4 for Mamba-2 hybrids and 8 for Qwen3.5, MambaMolt requires 1.3-2.0 effective bits per state element across four hybrids. On three hybrids, 64K retrieval and four-task average reasoning accuracy remain within 0.25 and 2.0 percentage points of FP32-state Dense, respectively. At mean rank 4, MambaMolt achieves up to 1.62x matched-batch decoding speedup on Nemotron Nano 9B v2 and 2.59x peak throughput on Nemotron 3 Super 120B (efficiency only), both over FP16-state Dense. Code: https://github.com/artvill040807-ux/MambaMolt_Code",
+      "summary": "混合模型靠循环层压住了 KV Cache 增长，但大并发时每个请求都要单独存一份循环状态，反而容易占满显存。低比特量化会在反复舍入中抹掉微小更新，拖累推理效果。MambaMolt 发现，==循环状态能量集中在少数方向，但主方向会随解码漂移==，固定基底很快会过时。它用低秩因子存状态，==每步用增量 SVD 在线更新==，不还原完整矩阵，离线按各头敏感度分配秩，先算输出再截断。实测每元素等效 1.3–2.0 bit，推理平均准确率与 FP32 状态差不到 2 个百分点。在效率测试中，峰值吞吐最高达 FP16 状态的 2.59 倍。",
+      "key_insight": "",
+      "card_status": "done",
+      "rank": 9,
+      "headline_zh": "大并发推理时 Mamba 混合模型循环状态占满显存，MambaMolt 用增量 SVD 在线压缩",
+      "company_logos": [
+        {
+          "name": "GIST",
+          "logo": null,
+          "hue": 356
+        },
+        {
+          "name": "DGIST",
+          "logo": null,
+          "hue": 117
+        }
+      ]
+    },
+    {
+      "id": "arxiv:2612.48021",
+      "title": "Closed-Loop Routing and Reuse-Value KV Cache Management for Disaggregated Agentic LLM Serving",
+      "url": "https://arxiv.org/abs/2612.48021",
+      "authors": "Chaofan Ling",
+      "source": "arxiv",
+      "published": "2026-12-31",
+      "scores": {
+        "business_relevance": 4,
+        "technical_novelty": 4,
+        "practicality": 3,
+        "evidence_quality": 3,
+        "timeliness": 5
+      },
+      "track_fit": "core",
+      "track_penalty": 0,
+      "total_score": 3.75,
+      "preference_bonus": 0.05,
+      "adjusted_score": 3.8,
+      "company": [
+        "Shenzhen Research Institute of Big Data"
+      ],
+      "abstract": "Multi-turn agentic workloads send long, prefix-reusable prompts separated by heavy-tailed tool execution delays. In prefill-decode (PD) disaggregated clusters with distributed DRAM and SSD key-value (KV) cache pools, routing and retention are coupled: routing determines where KV state is produced and fetched, while retention determines future prefix accessibility. Optimizing them separately causes hotspot queueing under session affinity, excessive cross-node transfers under load balancing, or premature demotion of active sessions under recency-based eviction. We jointly optimize prefill routing and tiered KV retention to maximize sustainable throughput under a tail time-to-first-token (TTFT) service-level objective (SLO). Both decisions share a structural TTFT cost model accounting for queueing backlog, wait-load overlap, multi-channel link contention, recomputation fallback, and online quantile calibration. We combine single-authority soft-holder residency and hazard-conditioned expected-savings-per-token retention with two routing policies: deadline-bounded minimum-work routing (DB-MinWork) and Erlang-C congestion-priced routing (CP-Route). Discrete-event simulations of 3- and 8-instance prefill pools using synthetic workloads and real Claude Code sessions from AgentX show that our closed-loop policies improve sustainable throughput by 1.33x-1.82x over least-loaded shared-pool dispatch, 1.49x-2.50x over sticky local caching, and 1.12x-1.26x over greedy minimum-TTFT routing. Ablations show that token hit rate (92-94%) poorly predicts tiered-pool capacity, reuse-value retention drives most throughput gains, DB-MinWork reduces cross-node KV reads by 41-54% versus CP-Route (44-60% versus minimum-TTFT), and online quality monitoring with LRU fallback protects against degraded revisit metadata.",
+      "summary": "多轮 Agent 推理大多复用超长前缀，但现有 PD 分离集群把路由和 KV Cache 淘汰拆开管，LRU 常把等慢工具的会话踢出内存，路由又频频跨节点拉缓存。论文仿真发现，各共享缓存策略的 Token 命中率都在 92%–94%，但吞吐差距很大，==真正决定容量的是缓存留在本地 DRAM 还是落到远程与 SSD==。作者用同一套代价模型把两边串成闭环：每个会话只留一份主副本，==按预期返回概率和重算收益决定分层留存==，路由时再计入传输带来的排队开销。在合成与真实编程轨迹上，该方案把尾延迟达标吞吐提升到贪心最小 TTFT 路由的 1.12–1.26 倍。",
+      "key_insight": "",
+      "card_status": "done",
+      "rank": 10,
+      "headline_zh": "多轮 Agent 推理的 KV Cache 命中率都超九成了，吞吐差距到底出在哪？",
+      "company_logos": [
+        {
+          "name": "Shenzhen Research Institute of Big Data",
+          "logo": null,
+          "hue": 33
+        }
+      ]
+    }
+  ],
+  "code_projects": [
+    {
+      "id": "github:maha0525/deepseek-chan-chibi-vrm",
+      "title": "deepseek-chan-chibi-vrm: Chibi (Q版) DeepSeek-chan VRM 1.0 model",
+      "authors": "maha0525",
+      "abstract": "Chibi (Q版) DeepSeek-chan VRM 1.0 model",
+      "url": "https://github.com/maha0525/deepseek-chan-chibi-vrm",
+      "source": "github",
+      "published": "2026-12-25",
+      "discovered_at": "2026-12-31",
+      "source_type": "code",
+      "source_detail": "github_trending",
+      "track_hints": [],
+      "retrieval_meta": {
+        "full_name": "maha0525/deepseek-chan-chibi-vrm",
+        "owner": "maha0525",
+        "description": "Chibi (Q版) DeepSeek-chan VRM 1.0 model",
+        "created_at": "2026-12-25T14:32:33Z",
+        "updated_at": "2026-12-31",
+        "pushed_at": "2026-12-25",
+        "stargazers_count": 23,
+        "language": "",
+        "topics": []
+      },
+      "description": "Chibi (Q版) DeepSeek-chan VRM 1.0 model",
+      "language": "",
+      "stars": 23,
+      "created_at": "2026-12-25"
+    },
+    {
+      "id": "github:Franciskid/jellyfin-plugin-ai-search",
+      "title": "jellyfin-plugin-ai-search: Jellyfin plugin for AI natural-language and semantic search across movies, TV shows, and episodes. Built-in local vector index, personalized recommendations, and support for Ollama, OpenAI, and any OpenAI-compatible API.",
+      "authors": "Franciskid",
+      "abstract": "Jellyfin plugin for AI natural-language and semantic search across movies, TV shows, and episodes. Built-in local vector index, personalized recommendations, and support for Ollama, OpenAI, and any OpenAI-compatible API.",
+      "url": "https://github.com/Franciskid/jellyfin-plugin-ai-search",
+      "source": "github",
+      "published": "2026-07-05",
+      "discovered_at": "2026-12-31",
+      "source_type": "code",
+      "source_detail": "github_trending",
+      "track_hints": [],
+      "retrieval_meta": {
+        "full_name": "Franciskid/jellyfin-plugin-ai-search",
+        "owner": "Franciskid",
+        "description": "Jellyfin plugin for AI natural-language and semantic search across movies, TV shows, and episodes. Built-in local vector index, personalized recommendations, and support for Ollama, OpenAI, and any OpenAI-compatible API.",
+        "created_at": "2026-07-05T16:32:13Z",
+        "updated_at": "2026-12-31",
+        "pushed_at": "2026-12-31",
+        "stargazers_count": 13,
+        "language": "C#",
+        "topics": [
+          "ai-search",
+          "csharp",
+          "dotnet",
+          "embeddings",
+          "homelab",
+          "jellyfin",
+          "jellyfin-community-plugin",
+          "jellyfin-plugin",
+          "jellyfin-web",
+          "llm",
+          "local-ai",
+          "media-server",
+          "natural-language-search",
+          "ollama",
+          "openai",
+          "plugin",
+          "recommendations",
+          "self-hosted",
+          "semantic-search",
+          "vector-search"
+        ]
+      },
+      "description": "Jellyfin plugin for AI natural-language and semantic search across movies, TV shows, and episodes. Built-in local vector index, personalized recommendations, and support for Ollama, OpenAI, and any OpenAI-compatible API.",
+      "language": "C#",
+      "stars": 13,
+      "created_at": "2026-07-05"
+    },
+    {
+      "id": "github:bddicken/papers",
+      "title": "papers: Explore research papers and citation networks on interactive maps built from OpenAlex.",
+      "authors": "bddicken",
+      "abstract": "Explore research papers and citation networks on interactive maps built from OpenAlex.",
+      "url": "https://github.com/bddicken/papers",
+      "source": "github",
+      "published": "2026-12-30",
+      "discovered_at": "2026-12-31",
+      "source_type": "code",
+      "source_detail": "github_trending",
+      "track_hints": [],
+      "retrieval_meta": {
+        "full_name": "bddicken/papers",
+        "owner": "bddicken",
+        "description": "Explore research papers and citation networks on interactive maps built from OpenAlex.",
+        "created_at": "2026-12-30T04:49:33Z",
+        "updated_at": "2026-12-31",
+        "pushed_at": "2026-12-30",
+        "stargazers_count": 65,
+        "language": "TypeScript",
+        "topics": []
+      },
+      "description": "Explore research papers and citation networks on interactive maps built from OpenAlex.",
+      "language": "TypeScript",
+      "stars": 65,
+      "created_at": "2026-12-30"
+    },
+    {
+      "id": "hf_dataset:Alibaba-DAMO-Academy/ClinHallu",
+      "title": "Alibaba-DAMO-Academy/ClinHallu",
+      "authors": "Alibaba-DAMO-Academy",
+      "description": "CLINHALLU Benchmark CLINHALLU is a benchmark for diagnosing stage-wise hallucinations in medical MLLM reasoning. Paper: CLINHALLU: A Benchmark for Diagnosing Stage-Wise Hallucinations in Medical MLLM ReasoningGitHub: alibaba-damo-academy/ClinHallu Benchmark Results Accuracy and s; tags: task_categories:image-text-to-text, license:apache-2.0, size_categories:10K<n<100K, format:json, modality:text, library:datasets, library:pandas, library:polars",
+      "abstract": "CLINHALLU Benchmark CLINHALLU is a benchmark for diagnosing stage-wise hallucinations in medical MLLM reasoning. Paper: CLINHALLU: A Benchmark for Diagnosing Stage-Wise Hallucinations in Medical MLLM ReasoningGitHub: alibaba-damo-academy/ClinHallu Benchmark Results Accuracy and s; tags: task_categories:image-text-to-text, license:apache-2.0, size_categories:10K<n<100K, format:json, modality:text, library:datasets, library:pandas, library:polars",
+      "url": "https://huggingface.co/datasets/Alibaba-DAMO-Academy/ClinHallu",
+      "source": "huggingface",
+      "source_type": "code",
+      "source_detail": "huggingface_dataset",
+      "stars": 3,
+      "language": "dataset",
+      "created_at": "2026-06-03",
+      "updated_at": "2026-12-31",
+      "published": "2026-06-03",
+      "discovered_at": "2026-12-31",
+      "retrieval_meta": {
+        "repo_type": "dataset",
+        "repo_id": "Alibaba-DAMO-Academy/ClinHallu",
+        "likes": 3,
+        "downloads": 204,
+        "pipeline_tag": "",
+        "tags": [
+          "task_categories:image-text-to-text",
+          "license:apache-2.0",
+          "size_categories:10K<n<100K",
+          "format:json",
+          "modality:text",
+          "library:datasets",
+          "library:pandas",
+          "library:polars",
+          "library:mlcroissant",
+          "arxiv:2606.14697",
+          "region:us"
+        ],
+        "created_at": "2026-06-03T04:56:05.000Z",
+        "last_modified": "2026-12-31T05:12:18.000Z"
+      }
+    },
+    {
+      "id": "hf_space:Qwen/Qwen2.5-Coder-Artifacts",
+      "title": "Qwen/Qwen2.5-Coder-Artifacts",
+      "authors": "Qwen",
+      "description": "tags: gradio, region:us",
+      "abstract": "tags: gradio, region:us",
+      "url": "https://huggingface.co/spaces/Qwen/Qwen2.5-Coder-Artifacts",
+      "source": "huggingface",
+      "source_type": "code",
+      "source_detail": "huggingface_space",
+      "stars": 1752,
+      "language": "space",
+      "created_at": "2024-11-11",
+      "updated_at": "2026-12-31",
+      "published": "2024-11-11",
+      "discovered_at": "2026-12-31",
+      "retrieval_meta": {
+        "repo_type": "space",
+        "repo_id": "Qwen/Qwen2.5-Coder-Artifacts",
+        "likes": 1752,
+        "downloads": 0,
+        "pipeline_tag": "",
+        "tags": [
+          "gradio",
+          "region:us"
+        ],
+        "created_at": "2024-11-11T03:32:10.000Z",
+        "last_modified": "2026-12-31T04:11:35.000Z"
+      }
+    },
+    {
+      "id": "hf_model:zai-org/GLM-5.4",
+      "title": "zai-org/GLM-5.4",
+      "authors": "zai-org",
+      "description": "pipeline: image-text-to-text; tags: transformers, safetensors, glm_loop, text-generation, image-text-to-text, conversational, en, zh",
+      "abstract": "pipeline: image-text-to-text; tags: transformers, safetensors, glm_loop, text-generation, image-text-to-text, conversational, en, zh",
+      "url": "https://huggingface.co/zai-org/GLM-5.4",
+      "source": "huggingface",
+      "source_type": "code",
+      "source_detail": "huggingface_model",
+      "stars": 1453,
+      "language": "model",
+      "created_at": "2026-12-01",
+      "updated_at": "2026-12-31",
+      "published": "2026-12-01",
+      "discovered_at": "2026-12-31",
+      "retrieval_meta": {
+        "repo_type": "model",
+        "repo_id": "zai-org/GLM-5.4",
+        "likes": 1453,
+        "downloads": 23342,
+        "pipeline_tag": "image-text-to-text",
+        "tags": [
+          "transformers",
+          "safetensors",
+          "glm_loop",
+          "text-generation",
+          "image-text-to-text",
+          "conversational",
+          "en",
+          "zh",
+          "arxiv:2602.15763",
+          "license:other",
+          "eval-results",
+          "endpoints_compatible",
+          "mxfp8",
+          "region:us"
+        ],
+        "created_at": "2026-12-01T12:44:53.000Z",
+        "last_modified": "2026-12-31T05:21:01.000Z"
+      }
+    },
+    {
+      "id": "hf_model:zai-org/GLM-5.4-BF16",
+      "title": "zai-org/GLM-5.4-BF16",
+      "authors": "zai-org",
+      "description": "pipeline: image-text-to-text; tags: transformers, safetensors, glm_loop, text-generation, image-text-to-text, conversational, en, zh",
+      "abstract": "pipeline: image-text-to-text; tags: transformers, safetensors, glm_loop, text-generation, image-text-to-text, conversational, en, zh",
+      "url": "https://huggingface.co/zai-org/GLM-5.4-BF16",
+      "source": "huggingface",
+      "source_type": "code",
+      "source_detail": "huggingface_model",
+      "stars": 224,
+      "language": "model",
+      "created_at": "2026-12-01",
+      "updated_at": "2026-12-31",
+      "published": "2026-12-01",
+      "discovered_at": "2026-12-31",
+      "retrieval_meta": {
+        "repo_type": "model",
+        "repo_id": "zai-org/GLM-5.4-BF16",
+        "likes": 224,
+        "downloads": 24565,
+        "pipeline_tag": "image-text-to-text",
+        "tags": [
+          "transformers",
+          "safetensors",
+          "glm_loop",
+          "text-generation",
+          "image-text-to-text",
+          "conversational",
+          "en",
+          "zh",
+          "arxiv:2602.15763",
+          "license:other",
+          "endpoints_compatible",
+          "region:us"
+        ],
+        "created_at": "2026-12-01T12:45:26.000Z",
+        "last_modified": "2026-12-31T05:24:02.000Z"
+      }
+    },
+    {
+      "id": "hf_model:zai-org/GLM-5.4-FP8",
+      "title": "zai-org/GLM-5.4-FP8",
+      "authors": "zai-org",
+      "description": "pipeline: image-text-to-text; tags: transformers, safetensors, glm_loop, text-generation, image-text-to-text, conversational, en, zh",
+      "abstract": "pipeline: image-text-to-text; tags: transformers, safetensors, glm_loop, text-generation, image-text-to-text, conversational, en, zh",
+      "url": "https://huggingface.co/zai-org/GLM-5.4-FP8",
+      "source": "huggingface",
+      "source_type": "code",
+      "source_detail": "huggingface_model",
+      "stars": 33,
+      "language": "model",
+      "created_at": "2026-12-01",
+      "updated_at": "2026-12-31",
+      "published": "2026-12-01",
+      "discovered_at": "2026-12-31",
+      "retrieval_meta": {
+        "repo_type": "model",
+        "repo_id": "zai-org/GLM-5.4-FP8",
+        "likes": 33,
+        "downloads": 11625,
+        "pipeline_tag": "image-text-to-text",
+        "tags": [
+          "transformers",
+          "safetensors",
+          "glm_loop",
+          "text-generation",
+          "image-text-to-text",
+          "conversational",
+          "en",
+          "zh",
+          "arxiv:2602.15763",
+          "license:other",
+          "endpoints_compatible",
+          "fp8",
+          "region:us"
+        ],
+        "created_at": "2026-12-01T12:44:34.000Z",
+        "last_modified": "2026-12-31T05:24:02.000Z"
+      }
+    }
+  ],
+  "warnings": [
+    "source_diversity: arxiv=10/10 > 70%",
+    "zh_sources_selected=0"
+  ],
+  "scenario_status": "done",
+  "scenario_by": "agy-neon"
+}
