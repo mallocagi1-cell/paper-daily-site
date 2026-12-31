@@ -479,6 +479,11 @@
     }
     root.replaceChildren(fragment);
   }
+  function question(content) {
+    const row = node("div", "question-row");
+    row.append(node("div", "question", content));
+    body.append(row);
+  }
   function answer(content, model) {
     const block = node("div", "answer");
     if (content) markdown(block, content);
@@ -563,11 +568,11 @@
     } else if (active) {
       if (active.id && !busy) actions.append(button("delete", tr("删除", "Delete"), remove));
       for (const m of active.messages) {
-        if (m.role === "user") body.append(node("strong", "", m.content));
+        if (m.role === "user") question(m.content);
         else answer(m.content, m.model);
       }
       if (pending) {
-        body.append(node("strong", "", pending.question));
+        question(pending.question);
         pending.target = answer(pending.content, pending.model);
       }
       if (active.messages.length || pending) body.append(node("small", "", tr("回答由 AI 生成，请对照原文", "AI-generated answer. Check against the paper.")));
