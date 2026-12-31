@@ -318,6 +318,8 @@
     const root = $("#pd-monitor-body");
     if (!root) return;
     root.replaceChildren();
+    const headingRow = $(".pd-monitor-heading");
+    headingRow?.querySelector(".pd-refresh")?.remove();
     function prompt(restricted = false) {
       root.replaceChildren();
       const notice = block(root, "pd-notice");
@@ -339,6 +341,7 @@
     const validEntries = ["landing_pages", "utm"];
     const validLogins = ["all", "signed_in", "anonymous"];
     const validEngages = ["all", "deep", "interactive"];
+    const validSubs = ["api", "accounts"];
 
     const params = new URLSearchParams(location.search);
     const pick = (key, allowed, fallback) => allowed.includes(params.get(key)) ? params.get(key) : fallback;
@@ -353,7 +356,8 @@
       metric: pick("metric", validMetrics, "dau"),
       entry: pick("entry", validEntries, "landing_pages"),
       login: pick("login", validLogins, "all"),
-      engage: pick("engage", validEngages, "all")
+      engage: pick("engage", validEngages, "all"),
+      sub: pick("sub", validSubs, "api")
     };
 
     function syncUrl() {
@@ -369,27 +373,18 @@
         else next.searchParams.delete("login");
         if (mState.engage !== "all") next.searchParams.set("engage", mState.engage);
         else next.searchParams.delete("engage");
+        if (mState.view === "health") next.searchParams.set("sub", mState.sub);
+        else next.searchParams.delete("sub");
         history.replaceState(null, "", next.pathname + next.search + next.hash);
       } catch {}
     }
 
     const options = { engaged: "Engaged", organic: "Organic", all: "All", admin: "Admin", bot: "Bot" };
     const rangeOptions = { "24h": "Today", "7d": "7d", "30d": "30d", "90d": "90d" };
-    const viewTitles = { overview: "Overview", visitors: "Effective visitors", health: "API & accounts" };
+    const viewTitles = { overview: "Overview", visitors: "Visitors", health: "Health & accounts" };
 
-    // Single unified top control bar
-    const controls = block(root, "pd-row pd-controls");
-    const rangeSelect = segments(controls, rangeOptions, mState.range, val => {
-      mState.range = val;
-      syncUrl();
-      reloadGlobal();
-    }, "Time window");
-    const trafficSelect = segments(controls, options, mState.traffic, val => {
-      mState.traffic = val;
-      syncUrl();
-      reloadGlobal();
-    }, "Traffic");
-    const refresh = element("button", "↻", controls);
+    // Put compact refresh button in the page heading row
+    const refresh = element("button", "↻", headingRow || root);
     refresh.type = "button";
     refresh.className = "pd-refresh";
     refresh.title = tr("Refresh");
@@ -400,12 +395,33 @@
       reloadAll();
     };
 
-    // Three clear, non-overlapping view tabs
-    const bar = block(root, "pd-row pd-mod-bar");
-    const tabs = block(bar, "pd-tabs");
-    const scopeTools = block(bar, "pd-scope-tools");
-    const scopeBadge = element("span", "", scopeTools);
-    scopeBadge.className = "pd-scope-badge";
+    // 1. Segmented pill view switcher FIRST (visually distinct from admin-nav underline tabs)
+    const switcherBar = block(root, "pd-view-bar");
+    const viewGroup = block(switcherBar, "pd-segments pd-view-switcher");
+    for (const [id, title] of Object.entries(viewTitles)) {
+      const btn = element("button", tr(title), viewGroup);
+      btn.type = "button";
+      btn.dataset.view = id;
+      btn.onclick = () => activateView(id);
+    }
+
+    // 2. Context-aware filter strip BELOW the view switcher (hidden on Visitors!)
+    const filterStrip = block(root, "pd-row pd-filter-strip");
+    const rangeWrap = block(filterStrip, "pd-control-wrap");
+    const rangeSelect = segments(rangeWrap, rangeOptions, mState.range, val => {
+      mState.range = val;
+      syncUrl();
+      reloadGlobal();
+    }, "Time window");
+    const trafficWrap = block(filterStrip, "pd-control-wrap");
+    const trafficSelect = segments(trafficWrap, options, mState.traffic, val => {
+      mState.traffic = val;
+      syncUrl();
+      reloadGlobal();
+    }, "Traffic");
+    const healthScopeBadge = element("span", tr("Site-wide"), filterStrip);
+    healthScopeBadge.className = "pd-scope-badge";
+    healthScopeBadge.dataset.sitewide = "true";
 
     const viewContainer = block(root, "pd-view-host");
     const overviewView = block(viewContainer, "pd-view pd-view-overview", "section");
@@ -413,44 +429,32 @@
     const healthView = block(viewContainer, "pd-view pd-view-health", "section");
     const viewNodes = { overview: overviewView, visitors: visitorsView, health: healthView };
 
-    function updateScope() {
-      if (mState.view === "visitors") {
-        scopeBadge.textContent = tr("Site-wide · Organic engaged");
-        scopeBadge.dataset.sitewide = "true";
-      } else if (mState.view === "health") {
-        const sitewide = mState.traffic === "engaged";
-        scopeBadge.textContent = sitewide ? tr("Site-wide") : tr("Traffic") + " · " + tr(options[mState.traffic]);
-        scopeBadge.dataset.sitewide = String(sitewide);
-      } else {
-        scopeBadge.textContent = tr("Traffic") + " · " + tr(options[mState.traffic]);
-        scopeBadge.dataset.sitewide = "false";
-      }
-    }
-
-    function activateView(view, shouldLoadVisitors = true) {
-      mState.view = view;
-      viewContainer.dataset.view = view;
-      for (const [id, node] of Object.entries(viewNodes)) node.hidden = id !== view;
-      for (const btn of tabs.children)
-        btn.setAttribute("aria-pressed", String(btn.dataset.view === view));
-      updateScope();
-      syncUrl();
-      if (view === "visitors" && shouldLoadVisitors && visitorsDayLoaded !== mState.day) {
-        reloadVisitors();
-      }
-    }
-
-    for (const [id, title] of Object.entries(viewTitles)) {
-      const btn = element("button", tr(title), tabs);
-      btn.type = "button";
-      btn.dataset.view = id;
-      btn.onclick = () => activateView(id);
+    function updateFilterStrip() {
+      const v = mState.view;
+      filterStrip.hidden = v === "visitors";
+      rangeWrap.hidden = v === "visitors";
+      trafficWrap.hidden = v !== "overview";
+      healthScopeBadge.hidden = v !== "health";
     }
 
     let globalVersion = 0;
     let visitorsVersion = 0;
     let visitorsDayLoaded = null;
     const timelineCache = new Map();
+    let lastHealthData = null;
+
+    function activateView(view, shouldLoadVisitors = true) {
+      mState.view = view;
+      viewContainer.dataset.view = view;
+      for (const [id, node] of Object.entries(viewNodes)) node.hidden = id !== view;
+      for (const btn of viewGroup.children)
+        btn.setAttribute("aria-pressed", String(btn.dataset.view === view));
+      updateFilterStrip();
+      syncUrl();
+      if (view === "visitors" && shouldLoadVisitors && visitorsDayLoaded !== mState.day) {
+        reloadVisitors();
+      }
+    }
 
     function openVisitorsForDay(dayStr) {
       if (!dayStr || !/^\d{4}-\d{2}-\d{2}$/.test(dayStr)) return;
@@ -463,7 +467,6 @@
       const current = ++globalVersion;
       const traffic = mState.traffic;
       const windowVal = mState.range;
-      updateScope();
       showLoading(overviewView, "metrics");
       showLoading(healthView, "metrics");
       try {
@@ -475,12 +478,17 @@
         ]);
         if (current !== globalVersion || !root.isConnected) return;
         const mergedOverview = siteData ? { ...siteData, behavior: ovData.behavior } : ovData;
+        lastHealthData = mergedOverview;
         renderOverviewView(overviewView, audData, mergedOverview, mState, {
           onMetricChange: key => { mState.metric = key; syncUrl(); },
           onEntryChange: key => { mState.entry = key; syncUrl(); },
           onSelectDay: openVisitorsForDay
         });
-        renderHealthView(healthView, mergedOverview, traffic);
+        renderHealthView(healthView, mergedOverview, mState, sub => {
+          mState.sub = sub;
+          syncUrl();
+          if (lastHealthData) renderHealthView(healthView, lastHealthData, mState, () => {});
+        });
       } catch (error) {
         if (current !== globalVersion || !root.isConnected) return;
         if (error.status === 401 || error.status === 403) return prompt(error.status === 403);
@@ -553,7 +561,7 @@
     const peak = Math.max(1, ...series.flatMap(point => keys.map(key => point[key])));
     const sparse = audience && series.filter(p => p[keys[0]]).length <= 1;
     const compact = matchMedia("(max-width: 760px)").matches;
-    const height = !audience ? 106 : sparse ? 70 : compact ? 118 : 188;
+    const height = !audience ? 106 : sparse ? 70 : compact ? 118 : 176;
     const baseline = sparse ? height - 6 : height;
     const last = series.length - 1;
     const ticks = audience && !sparse ? 4 : 2;
@@ -701,47 +709,75 @@
     const y = audData.yesterday;
     const latest = audData.today ?? audData.series[audData.series.length - 1];
     const isTodayWindow = mState.range === "24h";
+    const rangeLabel = tr(mState.range === "24h" ? "Today" : mState.range);
 
-    // Top KPI strip (non-duplicated)
-    const cards = block(root, "pd-metrics pd-overview-kpis");
-    const primaryKpis = isTodayWindow ? [
-      ["Today's DAU", latest?.dau ?? 0],
-      ["Today's PV", latest?.pv ?? 0],
-      ["New / returning yesterday", y.new_visitors + " / " + y.returning_visitors],
-      ["Deep completion rate", percent(audData.deep_completion_rate)],
-      ["7-day return rate", percent(audData.return_rate_7d)]
-    ] : [
-      ["Yesterday's DAU", y.dau],
-      ["Yesterday's PV", y.pv],
-      ["New / returning yesterday", y.new_visitors + " / " + y.returning_visitors],
-      ["Deep completion rate", percent(audData.deep_completion_rate)],
-      ["7-day return rate", percent(audData.return_rate_7d)]
-    ];
-    for (const [label, value] of primaryKpis) {
-      element("strong", value, element("div", tr(label), cards));
-    }
+    const behavior = ovData?.behavior;
+    const engaged = filter === "engaged";
+    const all = filter === "all";
+    const keys = Object.keys(kinds).filter(k => all || filter === k);
+    const behaviorKeys = engaged ? ["engaged"] : keys;
+    const behaviorRows = items => items.filter(row => behaviorKeys.includes(row.traffic_class));
+    const sum = field => behavior ? behaviorKeys.reduce((n, key) => n + (behavior.totals[key]?.[field] ?? 0), 0) : 0;
 
-    // Clickable Effective DAU cards -> jump directly to Effective visitors for that day
-    const engagedBar = block(cards, "pd-engaged", "section");
-    const yDay = y?.ts ? shanghaiDay(y.ts) : shiftShanghaiDay(shanghaiDay(), -1);
+    // 1. Unified 6-card KPI grid (consistent white cards, explicit time scope on each)
+    const kpiGrid = block(root, "pd-kpi-grid");
     const tDay = latest?.ts ? shanghaiDay(latest.ts) : shanghaiDay();
-    for (const [label, value, targetDay] of [
-      ["Yesterday's engaged DAU", filter === "engaged" ? y.dau : y.engaged_dau, yDay],
-      ["Today's engaged DAU (partial)", filter === "engaged" ? latest?.dau : latest?.engaged_dau, tDay]
-    ]) {
-      const btn = element("button", "", engagedBar);
-      btn.type = "button";
-      btn.className = "pd-kpi-link";
-      btn.dataset.day = targetDay;
-      element("span", tr(label), btn);
-      element("strong", value ?? "—", btn);
-      const hint = element("small", tr("Inspect visitors →"), btn);
-      hint.className = "pd-kpi-hint";
-      btn.onclick = () => callbacks.onSelectDay(targetDay);
-    }
-    element("small", tr("Engaged DAU: visitors who interacted, viewed multiple pages, or signed in"), engagedBar);
+    const yDay = y?.ts ? shanghaiDay(y.ts) : shiftShanghaiDay(shanghaiDay(), -1);
 
-    // DAU / PV Trend Chart (clicking any day jumps to Effective visitors for that day)
+    function addKpiCard(title, value, sub, clickDay) {
+      const card = clickDay
+        ? element("button", "", kpiGrid)
+        : element("div", "", kpiGrid);
+      card.className = "pd-box pd-kpi-card" + (clickDay ? " pd-kpi-link" : "");
+      if (clickDay) {
+        card.type = "button";
+        card.dataset.day = clickDay;
+        card.onclick = () => callbacks.onSelectDay(clickDay);
+      }
+      element("span", title, card).className = "pd-kpi-label";
+      element("strong", value ?? "—", card);
+      if (sub) {
+        const note = element("small", sub, card);
+        if (clickDay) note.className = "pd-kpi-hint";
+      }
+    }
+
+    addKpiCard(
+      tr("Today's engaged DAU (partial)"),
+      engaged ? latest?.dau : latest?.engaged_dau,
+      tr("Inspect →"),
+      tDay
+    );
+    addKpiCard(
+      tr("Yesterday's engaged DAU"),
+      engaged ? y.dau : y.engaged_dau,
+      tr("Inspect →"),
+      yDay
+    );
+    addKpiCard(
+      tr(isTodayWindow ? "Today's DAU / PV" : "Yesterday's DAU / PV"),
+      isTodayWindow
+        ? (latest?.dau ?? 0) + " / " + (latest?.pv ?? 0)
+        : y.dau + " / " + y.pv,
+      tr("New / returning") + " " + y.new_visitors + " / " + y.returning_visitors
+    );
+    addKpiCard(
+      tr("Deep completion rate"),
+      percent(audData.deep_completion_rate),
+      rangeLabel + " · ≥30% & ≥30s"
+    );
+    addKpiCard(
+      tr("7-day return rate"),
+      percent(audData.return_rate_7d),
+      tr("7-day cohort")
+    );
+    addKpiCard(
+      tr("Interactions"),
+      sum("interactions"),
+      rangeLabel + " · " + tr("Excludes page views")
+    );
+
+    // 2. DAU / PV Trend Chart (clicking any day jumps to Effective visitors)
     const chart = block(root, "pd-box pd-chart");
     const head = block(chart, "pd-row");
     element("h3", tr("Audience trend"), head);
@@ -765,18 +801,17 @@
     draw(mState.metric);
     const note = block(chart, "pd-row pd-note");
     element("small", tr("Shanghai time · Click any day on the chart to inspect effective visitors"), note);
-    element("small", tr("A deep read counts as complete after 30% scroll and 30 seconds of visible reading time."), note);
 
-    // Traffic sources & Landing pages / UTM (persistent toggle)
+    // 3. Traffic sources (fixed 4-column grid!) + Landing pages / UTM
     const pair = block(root, "pd-pair");
     const sources = block(pair, "pd-box");
     const heading = block(sources, "pd-row");
-    const total = audData.sources.reduce((sum, row) => sum + row.sessions, 0);
+    const total = audData.sources.reduce((acc, row) => acc + row.sessions, 0);
     element("h3", tr("Traffic sources"), heading);
     element("small", total + " " + tr("Sessions"), heading);
     const sourceNames = { x: "X", substack: "Substack", direct: tr("Direct"), search: tr("Search"), other: tr("Other") };
     for (const r of [...audData.sources].sort((a, b) => b.sessions - a.sessions)) {
-      const row = block(sources, "pd-source");
+      const row = block(sources, "pd-source pd-source--4");
       element("span", sourceNames[r.source], row);
       const share = total ? r.sessions / total : 0;
       meter(row, share);
@@ -803,40 +838,8 @@
     element("small", tr("Sessions"), switcher);
     showEntries(mState.entry);
 
-    // Compact reading & interaction summary (no duplicate KPI cards, no API chart)
-    if (ovData?.behavior) {
-      const section = block(root, "pd-behavior", "section");
-      const secHead = block(section, "pd-row");
-      element("h2", tr("Reading & interaction"), secHead);
-      const behavior = ovData.behavior;
-      const engaged = filter === "engaged";
-      const all = filter === "all";
-      const keys = Object.keys(kinds).filter(k => all || filter === k);
-      const behaviorKeys = engaged ? ["engaged"] : keys;
-      const behaviorRows = items => items.filter(row => behaviorKeys.includes(row.traffic_class));
-      const sum = field => behaviorKeys.reduce((n, key) => n + (behavior.totals[key]?.[field] ?? 0), 0);
-
-      const funnelPair = block(section, "pd-pair");
-      function breakdown(title, items) {
-        const panel = block(funnelPair, "pd-box");
-        element("h3", tr(title), panel);
-        const peak = Math.max(1, ...items.map(item => sum(item[1])));
-        for (const [labelText, field] of items) {
-          const row = block(panel, "pd-source");
-          element("span", tr(labelText), row);
-          meter(row, sum(field) / peak);
-          element("span", sum(field), row);
-        }
-      }
-      breakdown("Reading funnel", [
-        ["Card clicks", "card_clicks"], ["Deep opens", "deep_opens"],
-        ["50% scroll", "deep_scroll_50"], ["90% scroll", "deep_scroll_90"], ["Deep completions", "deep_completions"]
-      ]);
-      breakdown("Engagement", [
-        ["Track switches", "track_switches"], ["Date picks", "date_picks"],
-        ["Searches", "searches"], ["Bookmarks", "bookmarks"], ["Shares", "shares"], ["Reactions", "reactions"]
-      ]);
-
+    // 4. Compact Top engaged papers (Top 10, no redundant Traffic column) + collapsed breakdown accordion
+    if (behavior) {
       const labelMap = (names, code) => Object.hasOwn(names, code) ? tr(names[code]) : code;
       const names = {
         page_view: "Page views", card_click: "Card clicks", deep_open: "Deep opens",
@@ -858,23 +861,60 @@
         infra: "Infrastructure", embodied: "Embodied AI", all: "All tracks"
       };
       const language = code => tr(code === "zh" ? "Chinese" : "English");
-      const typeCol = tr("Traffic");
 
-      const papers = behaviorRows(behavior.top_papers);
-      monitorTable(section, tr("Top engaged papers"), [
-        tr("Paper / slug"), tr("Track"), tr("Language"), typeCol,
+      const papers = behaviorRows(behavior.top_papers).slice(0, 10);
+      monitorTable(root, tr("Top engaged papers"), [
+        tr("Paper / slug"), tr("Track"), tr("Language"),
         tr("Card clicks"), tr("Deep opens"), tr("50% scroll"), tr("90% scroll")
       ], papers.map(r => [
         r.slug, labelMap(tracksMap, r.track) || "—", language(r.lang),
-        r.traffic_class, r.card_clicks, r.deep_opens, r.deep_scroll_50, r.deep_scroll_90
+        r.card_clicks, r.deep_opens, r.deep_scroll_50, r.deep_scroll_90
       ]), false, papers.map(r => r.total ?? r.card_clicks + r.deep_opens + r.deep_scroll_50 + r.deep_scroll_90));
-      element("small", tr("Paper rankings include whole Shanghai days overlapping the window."), section);
 
-      const detailsPair = block(section, "pd-pair");
-      monitorTable(detailsPair, tr("Page views by page type"), [tr("Page type"), tr("Language"), typeCol, tr("Count")],
-        behaviorRows(behavior.pages).map(r => [labelMap(pagesMap, r.page_type), language(r.lang), r.traffic_class, r.count]));
-      monitorTable(detailsPair, tr("Event breakdown"), [tr("Event"), tr("Detail"), typeCol, tr("Count")],
-        behaviorRows(behavior.events).map(r => [labelMap(names, r.event_name), labelMap(detailsMap, r.detail) || "—", r.traffic_class, r.count]));
+      // 5. Collapsed details accordion for funnel + page/event breakdown
+      const details = block(root, "pd-box pd-details", "details");
+      element("summary", tr("Page & event breakdown"), details);
+      const body = block(details, "pd-details-body");
+
+      const funnelPair = block(body, "pd-pair");
+      function breakdown(title, items) {
+        const panel = block(funnelPair, "pd-box");
+        element("h3", tr(title), panel);
+        const peak = Math.max(1, ...items.map(item => sum(item[1])));
+        for (const [labelText, field] of items) {
+          const row = block(panel, "pd-source");
+          element("span", tr(labelText), row);
+          meter(row, sum(field) / peak);
+          element("span", sum(field), row);
+        }
+      }
+      breakdown("Reading funnel", [
+        ["Card clicks", "card_clicks"], ["Deep opens", "deep_opens"],
+        ["50% scroll", "deep_scroll_50"], ["90% scroll", "deep_scroll_90"], ["Deep completions", "deep_completions"]
+      ]);
+      breakdown("Engagement", [
+        ["Track switches", "track_switches"], ["Date picks", "date_picks"],
+        ["Searches", "searches"], ["Bookmarks", "bookmarks"], ["Shares", "shares"], ["Reactions", "reactions"]
+      ]);
+
+      const detailsPair = block(body, "pd-pair");
+      const showTrafficCol = all;
+      monitorTable(
+        detailsPair,
+        tr("Page views by page type"),
+        showTrafficCol ? [tr("Page type"), tr("Language"), tr("Traffic"), tr("Count")] : [tr("Page type"), tr("Language"), tr("Count")],
+        behaviorRows(behavior.pages).map(r => showTrafficCol
+          ? [labelMap(pagesMap, r.page_type), language(r.lang), r.traffic_class, r.count]
+          : [labelMap(pagesMap, r.page_type), language(r.lang), r.count])
+      );
+      monitorTable(
+        detailsPair,
+        tr("Event breakdown"),
+        showTrafficCol ? [tr("Event"), tr("Detail"), tr("Traffic"), tr("Count")] : [tr("Event"), tr("Detail"), tr("Count")],
+        behaviorRows(behavior.events).map(r => showTrafficCol
+          ? [labelMap(names, r.event_name), labelMap(detailsMap, r.detail) || "—", r.traffic_class, r.count]
+          : [labelMap(names, r.event_name), labelMap(detailsMap, r.detail) || "—", r.count])
+      );
     }
   }
 
@@ -882,19 +922,14 @@
     root.replaceChildren();
     const { todayStr, minDayStr, onChangeDay, onFilterChange, fetchTimeline } = opts;
 
-    // Header + explicit scope badge
-    const header = block(root, "pd-row pd-section-head");
-    element("h2", tr("Effective visitors"), header);
-    const badgeNode = element("span", tr("Site-wide · Organic engaged"), header);
-    badgeNode.className = "pd-scope-badge";
-    badgeNode.dataset.sitewide = "true";
-
-    // Day selector bar
-    const dayBar = block(root, "pd-box pd-row pd-day-bar");
+    // Compact single-row day picker (no redundant h2 or duplicate scope badges)
+    const dayBar = block(root, "pd-row pd-day-bar");
     const navGroup = block(dayBar, "pd-day-nav");
-    const prevBtn = element("button", "← " + tr("Previous day"), navGroup);
+    const prevBtn = element("button", "‹", navGroup);
     prevBtn.type = "button";
-    prevBtn.className = "pd-btn-subtle";
+    prevBtn.className = "pd-btn-subtle pd-btn-icon";
+    prevBtn.title = tr("Previous day");
+    prevBtn.setAttribute("aria-label", tr("Previous day"));
     prevBtn.disabled = data.day <= minDayStr;
     prevBtn.onclick = () => onChangeDay(shiftShanghaiDay(data.day, -1));
 
@@ -909,9 +944,11 @@
       if (dateInput.value) onChangeDay(dateInput.value);
     };
 
-    const nextBtn = element("button", tr("Next day") + " →", navGroup);
+    const nextBtn = element("button", "›", navGroup);
     nextBtn.type = "button";
-    nextBtn.className = "pd-btn-subtle";
+    nextBtn.className = "pd-btn-subtle pd-btn-icon";
+    nextBtn.title = tr("Next day");
+    nextBtn.setAttribute("aria-label", tr("Next day"));
     nextBtn.disabled = data.day >= todayStr;
     nextBtn.onclick = () => onChangeDay(shiftShanghaiDay(data.day, 1));
 
@@ -925,7 +962,7 @@
       qBtn.onclick = () => onChangeDay(target);
     }
 
-    // Quick filter bar
+    // Compact filter bar with distinct login/engagement groups + inline count summary
     const filterBar = block(root, "pd-row pd-filter-bar");
     const filterControls = block(filterBar, "pd-row pd-filter-controls");
     const summaryText = element("small", "", filterBar);
@@ -972,8 +1009,8 @@
       });
       const s = data.summary || { signed_in: 0, anonymous: 0, with_deep_read: 0, with_interaction: 0 };
       summaryText.textContent = [
-        tr("Showing") + " " + filtered.length + " / " + data.total + " " + tr("effective visitors"),
-        tr("Signed in") + " " + s.signed_in,
+        tr("Showing") + " " + filtered.length + "/" + data.total + " " + tr("effective visitors"),
+        tr("Logged in") + " " + s.signed_in,
         tr("Deep reads") + " " + s.with_deep_read
       ].join(" · ");
 
@@ -994,7 +1031,7 @@
         const idGroup = block(top, "pd-visitor-id");
         const code = element("code", "#" + v.short_id, idGroup);
         code.className = "pd-vid";
-        const loginTag = element("span", tr(v.signed_in ? "Signed in" : "Anonymous"), idGroup);
+        const loginTag = element("span", tr(v.signed_in ? "Logged in" : "Anonymous"), idGroup);
         loginTag.className = "pd-pill " + (v.signed_in ? "pd-pill--signed" : "pd-pill--anon");
         if (v.returning) {
           const retTag = element("span", tr("Returning"), idGroup);
@@ -1030,9 +1067,7 @@
         ];
         for (const [lbl, count, unit] of chipItems) {
           if (!count) continue;
-          const text = unit
-            ? (en ? `${tr(lbl)} ${count} ${tr(unit)}` : `${tr(lbl)} ${count} ${tr(unit)}`)
-            : `${tr(lbl)} ${count}`;
+          const text = unit ? (tr(lbl) + " " + count + " " + tr(unit)) : (tr(lbl) + " " + count);
           const chip = element("span", text, chips);
           chip.className = "pd-chip";
         }
@@ -1091,7 +1126,7 @@
       }
     }
 
-    segments(filterControls, { all: "All", signed_in: "Signed in", anonymous: "Anonymous" }, mState.login, val => {
+    segments(filterControls, { all: "All", signed_in: "Logged in", anonymous: "Anonymous" }, mState.login, val => {
       onFilterChange("login", val);
       renderList();
     }, "Login status");
@@ -1103,83 +1138,33 @@
     renderList();
 
     const privacy = block(root, "pd-privacy-note");
-    element("small", tr("Visitor timelines use anonymous browser IDs (vid) and are never linked to user accounts (user_id) per our privacy policy. Raw events are retained for 90 days."), privacy);
+    element("small", tr("Organic engaged visitors only · Timelines use anonymous browser IDs (vid), never linked to user accounts (user_id). Raw events retained 90 days."), privacy);
   }
 
-  function renderHealthView(root, data, filter) {
+  function renderHealthView(root, data, mState, onSubChange) {
     root.replaceChildren();
-    const engaged = filter === "engaged";
-    const all = engaged || filter === "all";
-    const selected = key => all || filter === key;
-    const rows = list => list.filter(row => selected(row.traffic_class));
     const totals = data.traffic.totals;
     const requests = tr("Requests"), reads = tr("Reads");
     const bookmarks = tr("Bookmarks"), comments = tr("Comments");
     const latency = tr("Avg / max"), type = tr("Traffic");
     const source = tr("Referrer"), landing = tr("Landing page");
     const name = tr("Reader"), when = tr("Time");
-    const keys = Object.keys(kinds).filter(selected);
+    const keys = Object.keys(kinds);
     const label = (names, code) => Object.hasOwn(names, code) ? tr(names[code]) : code;
 
-    // 1. API Health section
+    // Sub-toggle: API health | Accounts & community (eliminates the two-half split)
+    const subRow = block(root, "pd-row pd-sub-bar");
     const health = block(root, "pd-health", "section");
-    const healthHead = block(health, "pd-row pd-section-head");
-    element("h2", tr("API health"), healthHead);
-    const apiScope = element("span", engaged ? tr("Site-wide API") : tr("Traffic") + " · " + tr(filter === "all" ? "All" : filter === "organic" ? "Organic" : filter === "admin" ? "Admin" : "Bot"), healthHead);
-    apiScope.className = "pd-scope-badge";
-    apiScope.dataset.sitewide = String(engaged);
-
-    const errors = keys.reduce((total, key) => total + (data.alerts?.[key] ?? totals[key]["5xx"]), 0);
-    block(health, errors ? "pd-failing" : "pd-healthy").textContent =
-      errors ? tr("Server errors") + " · " + errors : tr("No server errors");
-
-    const requestsPanel = block(health, "pd-box pd-requests");
-    const legend = block(requestsPanel, "pd-row pd-trend-legend");
-    element("h3", tr("API request trends"), legend);
-    for (const key of keys) badge(legend, key);
-    element("small", tr("Shanghai time · ") +
-      (data.window === "24h" ? tr("Hourly") : tr("Daily")), legend);
-    trend(block(requestsPanel, "pd-chart-body"), data.traffic.series, keys,
-      data.window === "24h", tr("Requests by traffic class"));
-
-    // 2. Accounts & Community section
     const accounts = block(root, "pd-accounts", "section");
-    const accHead = block(accounts, "pd-row pd-section-head");
-    element("h2", tr("Accounts & community"), accHead);
-    const accScope = element("span", tr("Site-wide accounts"), accHead);
-    accScope.className = "pd-scope-badge";
-    accScope.dataset.sitewide = "true";
-
-    for (const key of keys) {
-      const stats = totals[key], people = data.users[key], activity = data.activity[key];
-      if (all) badge(element("h3", "", health), key);
-      let cards = block(health, "pd-metrics");
-      function card(lbl, value, detail) {
-        const box = element("div", lbl, cards);
-        element("strong", value, box);
-        element("small", detail, box);
-      }
-      const server = stats.server_err_5xx ?? stats["5xx"];
-      const client = stats.client_err_4xx ?? stats["4xx"];
-      const rate = stats.server_error_rate_5xx ?? (stats.requests ? server / stats.requests : null);
-      card(requests, stats.requests, key === "organic"
-        ? kinds.admin + " " + totals.admin.requests + " · " + kinds.bot + " " + totals.bot.requests
-        : "");
-      card(tr("5xx error rate"), rate == null ? "—" : (100 * rate).toFixed(2) + "%",
-        "5xx · " + server + " · " + tr("4xx") + " · " + client);
-      if (server > 0) cards.lastChild.className = "pd-alert";
-      card(tr("Average latency"), stats.avg_ms + " ms", tr("Max ") + stats.max_ms + " ms");
-
-      if (people) {
-        if (all) badge(element("h3", "", accounts), key);
-        cards = block(accounts, "pd-metrics");
-        card(tr("Registered"), people.total, tr("Today ") + people.today +
-          tr(" · 7 days ") + people.last_7_days);
-        card(tr("Active readers"), activity.active_users, tr("New in window ") + people.window);
-        card(reads, activity.reads, bookmarks + " " + activity.bookmarks + " · " + comments + " " + activity.comments +
-          " · " + tr("Reactions ") + activity.reactions);
-      }
+    function applySub(sub) {
+      mState.sub = sub;
+      health.hidden = sub !== "api";
+      accounts.hidden = sub !== "accounts";
     }
+    segments(subRow, { api: "API health", accounts: "Accounts & community" }, mState.sub, val => {
+      applySub(val);
+      onSubChange(val);
+    }, "Health section");
 
     const routeNames = {
       me: "Account status /me", reads: "Reading history", bookmarks: "Bookmarks",
@@ -1192,23 +1177,68 @@
       export: "Data export", account_export: "Data export", delete: "Account deletion",
       account_delete: "Account deletion", admin_action: "Admin action"
     };
-    monitorTable(health, tr("Route health"), [tr("Route"), type, requests, tr("4xx blocked/unauth"), tr("5xx server"), latency + " (ms)"],
-      rows(data.routes).map(r => [label(routeNames, r.route_group), r.traffic_class, r.requests, r["4xx"], r["5xx"], r.avg_ms + " / " + r.max_ms]), true);
-    monitorTable(health, tr("Recent audit events"), [when, type, tr("Event"), name, tr("Provider"), source, landing],
-      rows(data.audit).map(r => [date(r.created_at), r.traffic_class, label(eventNames, r.event_type), r.display_name, r.provider, r.referrer_host, r.landing_path]));
 
-    if (filter !== "bot") {
-      monitorTable(accounts, tr("Reader directory"),
-        [name, type, tr("Providers"), tr("Joined"), reads, bookmarks, comments, tr("Last active")],
-        data.directory.filter(r => selected(r.is_admin ? "admin" : "organic")).map(r => [
-          r.display_name || r.id, r.is_admin ? "admin" : "organic", r.providers.join(", "), date(r.created_at),
-          r.reads, r.bookmarks, r.comments, date(r.last_active)]));
+    // 1. API Health sub-view: Status + KPI strip FIRST, then API trend chart, then tables
+    const errors = keys.reduce((acc, key) => acc + (data.alerts?.[key] ?? totals[key]?.["5xx"] ?? 0), 0);
+    block(health, errors ? "pd-failing" : "pd-healthy").textContent =
+      errors ? tr("Server errors") + " · " + errors : tr("No server errors");
+
+    const totalReqs = keys.reduce((acc, k) => acc + (totals[k]?.requests ?? 0), 0);
+    const total5xx = keys.reduce((acc, k) => acc + (totals[k]?.server_err_5xx ?? totals[k]?.["5xx"] ?? 0), 0);
+    const total4xx = keys.reduce((acc, k) => acc + (totals[k]?.client_err_4xx ?? totals[k]?.["4xx"] ?? 0), 0);
+    const weightedAvg = totalReqs
+      ? Math.round(keys.reduce((acc, k) => acc + (totals[k]?.avg_ms ?? 0) * (totals[k]?.requests ?? 0), 0) / totalReqs)
+      : 0;
+    const maxLatency = Math.max(0, ...keys.map(k => totals[k]?.max_ms ?? 0));
+    const rate5xx = totalReqs ? total5xx / totalReqs : null;
+
+    const apiKpis = block(health, "pd-kpi-grid pd-kpi-grid--3");
+    function addMiniCard(parent, lbl, value, detail, alert = false) {
+      const box = block(parent, "pd-box pd-kpi-card" + (alert ? " pd-alert" : ""));
+      element("span", lbl, box).className = "pd-kpi-label";
+      element("strong", value, box);
+      if (detail) element("small", detail, box);
     }
-    const sources = rows(data.attribution);
+    addMiniCard(apiKpis, requests, totalReqs,
+      kinds.organic + " " + (totals.organic?.requests ?? 0) + " · " + kinds.admin + " " + (totals.admin?.requests ?? 0) + " · " + kinds.bot + " " + (totals.bot?.requests ?? 0));
+    addMiniCard(apiKpis, tr("5xx error rate"), rate5xx == null ? "—" : (100 * rate5xx).toFixed(2) + "%",
+      "5xx · " + total5xx + " · " + tr("4xx") + " · " + total4xx, total5xx > 0);
+    addMiniCard(apiKpis, tr("Average latency"), weightedAvg + " ms", tr("Max ") + maxLatency + " ms");
+
+    const requestsPanel = block(health, "pd-box pd-requests");
+    const legend = block(requestsPanel, "pd-row pd-trend-legend");
+    element("h3", tr("API request trends"), legend);
+    for (const key of keys) badge(legend, key);
+    element("small", tr("Shanghai time · ") +
+      (data.window === "24h" ? tr("Hourly") : tr("Daily")), legend);
+    trend(block(requestsPanel, "pd-chart-body"), data.traffic.series, keys,
+      data.window === "24h", tr("Requests by traffic class"));
+
+    monitorTable(health, tr("Route health"), [tr("Route"), type, requests, tr("4xx blocked/unauth"), tr("5xx server"), latency + " (ms)"],
+      data.routes.map(r => [label(routeNames, r.route_group), r.traffic_class, r.requests, r["4xx"], r["5xx"], r.avg_ms + " / " + r.max_ms]), true);
+    monitorTable(health, tr("Recent audit events"), [when, type, tr("Event"), name, tr("Provider"), source, landing],
+      data.audit.map(r => [date(r.created_at), r.traffic_class, label(eventNames, r.event_type), r.display_name, r.provider, r.referrer_host, r.landing_path]));
+
+    // 2. Accounts & Community sub-view
+    const orgUsers = data.users.organic || { total: 0, today: 0, last_7_days: 0, window: 0 };
+    const orgAct = data.activity.organic || { active_users: 0, reads: 0, bookmarks: 0, comments: 0, reactions: 0 };
+    const accKpis = block(accounts, "pd-kpi-grid pd-kpi-grid--3");
+    addMiniCard(accKpis, tr("Registered"), orgUsers.total, tr("Today ") + orgUsers.today + tr(" · 7 days ") + orgUsers.last_7_days);
+    addMiniCard(accKpis, tr("Active readers"), orgAct.active_users, tr("New in window ") + orgUsers.window);
+    addMiniCard(accKpis, reads, orgAct.reads, bookmarks + " " + orgAct.bookmarks + " · " + comments + " " + orgAct.comments + " · " + tr("Reactions ") + orgAct.reactions);
+
+    monitorTable(accounts, tr("Reader directory"),
+      [name, type, tr("Providers"), tr("Joined"), reads, bookmarks, comments, tr("Last active")],
+      data.directory.map(r => [
+        r.display_name || r.id, r.is_admin ? "admin" : "organic", r.providers.join(", "), date(r.created_at),
+        r.reads, r.bookmarks, r.comments, date(r.last_active)]));
+    const sources = data.attribution;
     const showEvent = sources.some(r => r.event_type);
     monitorTable(accounts, tr("Signup sources"), [type, ...(showEvent ? [tr("Event")] : []), source, "UTM", landing, tr("Signups")],
       sources.map(r => [r.traffic_class, ...(showEvent ? [label(eventNames, r.event_type)] : []),
         r.referrer_host, r.utm_source, r.landing_path, r.signups]));
+
+    applySub(mState.sub);
   }
 
   let feedVersion = 0;
