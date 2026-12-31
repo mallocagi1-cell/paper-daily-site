@@ -761,7 +761,7 @@
     ev.stopImmediatePropagation();
   }, true);
 
-  function renderShell(r) {
+  function renderShell(r, content = reportLoading) {
     const oldLine = mobileDaily.matches && !reducedMotion.matches && document.querySelector(".daily-tabs .tab-indicator");
     const previous = oldLine && paintedTab(oldLine);
     const main = document.getElementById("main");
@@ -779,9 +779,9 @@
       (r.notice ? '<div class="pages-notice">' + escapeHtml(r.notice) + "</div>" : "") +
       // 2026-10-26 (Felix: "存在的意义是什么"): the "standalone report ↗ · 深度解读 N 篇 →" row under the
       // report is gone; the old standalone report pages are now redirect stubs to /<date>/<track>/, 深度解读 is in the nav.
-      '<div id="report-body">' + reportLoading + '</div>';
+      '<div id="report-body">' + content + '</div>';
     // Keep the document tall through the shell's layout reads until the report replaces the skeleton.
-    if (swipeScrollY) {
+    if (swipeScrollY && content === reportLoading) {
       main.querySelector("#report-body .pd-loading").style.minHeight = (swipeScrollY + window.innerHeight) + "px";
     }
     placeDailyPicker();
@@ -798,7 +798,7 @@
   function loadReport(date, track) {
     const key = date + "/" + track;
     if (reportCache[key]) return reportCache[key];
-    reportCache[key] = fetch(reportDataHref(date, track), { cache: "no-store" }).then(function (res) {
+    reportCache[key] = fetch(reportDataHref(date, track)).then(function (res) {
       if (!res.ok) throw new Error("report_data.json " + res.status);
       return res.json();
     }).catch(function (err) {
@@ -895,6 +895,9 @@
     }
   }
   const homeNotes = document.getElementById("home-notes");
+  function hasStaticContent() {
+    return !!document.querySelector("#main > .seo-static");
+  }
   function render() {
     clearSwipe();
     // A mobile daily picker lives outside #main, which is replaced on navigation.
@@ -908,6 +911,7 @@
     }
     setNavActive(route.archive ? "archive" : "reports");
     if (!DATA.days.length) {
+      if (hasStaticContent()) return;
       document.getElementById("main").innerHTML =
         '<div class="empty-state"><span class="icon">📰</span><h3>No reports yet</h3><p>No report_data.json files found.</p></div>';
       return;
@@ -921,19 +925,25 @@
     state.date = r.date;
     state.track = r.track;
     state.pickerOpen = false;
-    renderShell(r);
-    if (route.home && homeNotes && homeNotes.querySelector("[role=note]:not([hidden])")) {
-      main.querySelector(".issue-bar").appendChild(homeNotes);
-      homeNotes.hidden = false;
+    const keepStatic = hasStaticContent();
+    function mountDaily(content) {
+      renderShell(r, content);
+      if (route.home && homeNotes && homeNotes.querySelector("[role=note]:not([hidden])")) {
+        document.querySelector("#main .issue-bar").appendChild(homeNotes);
+        homeNotes.hidden = false;
+      }
+      if (route.archive) setPicker(true);
     }
-    if (route.archive) setPicker(true);
+    if (!keepStatic) mountDaily();
     const seq = ++renderSeq;
     const savedY = swipeScrollY;
     loadReport(r.date, r.track)
       .then(function (report) {
         if (seq !== renderSeq) return; // user switched again meanwhile
+        const content = renderReportBody(report, r);
+        if (keepStatic) mountDaily(content);
         const body = document.getElementById("report-body");
-        body.innerHTML = renderReportBody(report, r);
+        if (!keepStatic) body.innerHTML = content;
         document.dispatchEvent(new Event("pd:report"));
         measureXp(body);
         if (savedY) {
@@ -944,7 +954,7 @@
         if (route.focus) focusPaper(route.focus);
       })
       .catch(function (err) {
-        if (seq !== renderSeq) return;
+        if (seq !== renderSeq || hasStaticContent()) return;
         if (savedY) window.scrollTo(0, 0);
         document.getElementById("report-body").innerHTML =
           '<div class="empty-state"><h3>Failed to load report</h3><p>' + escapeHtml(String(err)) +
@@ -1072,7 +1082,7 @@
     );
   }
 
-  function renderWeeklyShell(r) {
+  function renderWeeklyShell(r, content = reportLoading) {
     const main = document.getElementById("main");
     const counts = r.week.unique_counts || {};
     const tabs = weekTracks(r.week).map(function (t) {
@@ -1087,7 +1097,7 @@
       '<div class="daily-controls weekly-controls"><div class="ribbon track-tabs daily-tabs weekly-tabs">' + tabs + '</div>' +
       '<div class="issue-bar">' + renderWeekNav(r) + '</div></div>' +
       (r.notice ? '<div class="pages-notice">' + escapeHtml(r.notice) + "</div>" : "") +
-      '<div class="weekly-pager"><div id="report-body">' + reportLoading + '</div></div>';
+      '<div class="weekly-pager"><div id="report-body">' + content + '</div></div>';
     setBodyTrack(r.track);
     const row = main.querySelector(".weekly-tabs");
     const active = row.querySelector(".active");
@@ -1289,7 +1299,7 @@
     if (weekCache[monday]) return Promise.resolve(weekCache[monday]);
     const wi = weekIndex(monday);
     const h = wi >= 0 && DATA.weeks[wi].hash ? DATA.weeks[wi].hash : DATA.asset_version;
-    return fetch("weekly/" + monday + ".json" + (h ? "?v=" + h : ""), { cache: "no-store" }).then(function (res) {
+    return fetch("weekly/" + monday + ".json" + (h ? "?v=" + h : "")).then(function (res) {
       if (!res.ok) throw new Error("weekly/" + monday + ".json " + res.status);
       return res.json().then(function (json) { weekCache[monday] = json; return json; });
     });
@@ -1297,6 +1307,7 @@
 
   function renderWeekly(route) {
     if (!DATA.weeks || !DATA.weeks.length) {
+      if (hasStaticContent()) return;
       document.getElementById("main").innerHTML = TR('<div class="empty-state"><span class="icon">🏆</span><h3>暂无周榜</h3><p>还没有任何日报数据。</p></div>', '<div class="empty-state"><span class="icon">🏆</span><h3>No weekly ranking</h3><p>No issues yet.</p></div>');
       return;
     }
@@ -1308,19 +1319,22 @@
     state.week = r.week.week_start;
     state.track = r.track;
     state.pickerOpen = false;
-    renderWeeklyShell(r);
+    const keepStatic = hasStaticContent();
+    if (!keepStatic) renderWeeklyShell(r);
     const seq = ++renderSeq;
     loadWeek(r.week.week_start)
       .then(function (wk) {
         if (seq !== renderSeq) return;
+        const content = renderWeeklyBody(r, wk);
+        if (keepStatic) renderWeeklyShell(r, content);
         const body = document.getElementById("report-body");
-        body.innerHTML = renderWeeklyBody(r, wk);
+        if (!keepStatic) body.innerHTML = content;
         bindWeeklyPager(body, r, wk);
         document.dispatchEvent(new Event("pd:report"));
         measureXp(body);
       })
       .catch(function (err) {
-        if (seq !== renderSeq) return;
+        if (seq !== renderSeq || hasStaticContent()) return;
         document.getElementById("report-body").innerHTML = TR('<div class="empty-state"><h3>周榜加载失败</h3><p>', '<div class="empty-state"><h3>Failed to load weekly ranking</h3><p>') + escapeHtml(String(err)) + "</p></div>";
       });
     const older = DATA.weeks[r.idx + 1];
@@ -1401,7 +1415,7 @@
   const reportLoading = document.querySelector(".seo-boot").innerHTML;
   function boot() {
     themeLabel();
-    fetch("data.json", { cache: "no-store" })
+    fetch("data.json")
       .then(function (res) { if (!res.ok) throw new Error("data.json " + res.status); return res.json(); })
       .then(function (json) {
         DATA = json;
@@ -1419,6 +1433,7 @@
         window.addEventListener("hashchange", function () { if ((location.hash || "").indexOf("#/") === 0) render(); });
       })
       .catch(function (err) {
+        if (hasStaticContent()) return;
         document.getElementById("main").innerHTML = '<div class="empty-state"><h3>Failed to load data.json</h3><p>' + escapeHtml(String(err)) + "</p></div>";
       });
   }
