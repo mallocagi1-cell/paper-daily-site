@@ -337,14 +337,59 @@
     positionPills();
   });
   window.addEventListener("resize", positionPills);
+
+  let cancelFlash;
+  function flashRange(range, target) {
+    const flash = CSS.highlights && window.Highlight && new Highlight(range);
+    let animation;
+    if (flash) CSS.highlights.set("pd-qa-flash", flash);
+    else {
+      const background = "color-mix(in srgb,var(--tc) 35%,transparent)";
+      animation = target.animate([{ background }, { background }], { duration: 1300, fill: "forwards" });
+    }
+
+    // Count from the last scroll event, including interrupted jumps and browsers
+    // without scrollend. Bound the lifetime even if the reader keeps scrolling.
+    let idle;
+    function extend() {
+      clearTimeout(idle);
+      idle = setTimeout(clear, 1300);
+    }
+    function clear() {
+      window.removeEventListener("scroll", extend);
+      clearTimeout(idle);
+      clearTimeout(limit);
+      animation?.cancel();
+      if (flash && CSS.highlights.get("pd-qa-flash") === flash) CSS.highlights.delete("pd-qa-flash");
+      cancelFlash = null;
+    }
+    const limit = setTimeout(clear, 15000);
+    cancelFlash = clear;
+    window.addEventListener("scroll", extend);
+    extend();
+  }
+
   function locate() {
-    const match = highlights.get(active?.id);
-    if (!match) return;
+    const mark = highlights.get(active?.id)?.marks[0];
+    let range;
+    if (!mark && active?.anchor) {
+      try { range = share.resolveAnchor?.(active.anchor); }
+      catch { return; }
+    }
+    const target = mark || range?.startContainer.parentElement;
+    if (!target || !article.contains(target) || range?.collapsed) return;
+    cancelFlash?.();
+    for (let p = target.closest("details"); p; p = p.parentElement.closest("details")) p.open = true;
     if (mobile.matches) close();
-    const mark = match.marks[0];
-    for (let p = mark.closest("details"); p; p = p.parentElement.closest("details")) p.open = true;
+    // A Range can start far from the center of a long paragraph.
+    if (range) {
+      const rect = range.getBoundingClientRect();
+      window.scrollBy({ top: rect.top + (rect.height - innerHeight) / 2, behavior: "smooth" });
+      flashRange(range, target);
+      return;
+    }
     mark.scrollIntoView({ block: "center", behavior: "smooth" });
-    mark.animate([{ background: "color-mix(in srgb,var(--tc) 35%,transparent)" }, {}], 1300);
+    target.animate([{ background: "color-mix(in srgb,var(--tc) 35%,transparent)" }, {}], 1300);
   }
 
   // Load the same vendored distribution used by math_render.py, once per page.
@@ -485,7 +530,26 @@
     form.hidden = !owner || loadFailed || (mode === "highlight" && !active);
 
     modelSelect.disabled = send.disabled = busy || loading || !modelSelect.value;
-    if (active?.quote_text) body.append(node("blockquote", "", active.quote_text));
+    const canLocate = highlights.has(active?.id) || (active?.anchor && share.resolveAnchor);
+    const locateLabel = tr("定位原文 ↗", "Locate ↗");
+    if (active?.quote_text) {
+      const quote = node("blockquote", "", active.quote_text);
+      if (canLocate) {
+        quote.tabIndex = 0;
+        quote.setAttribute("role", "button");
+        quote.setAttribute("aria-label", locateLabel + " " + active.quote_text);
+        quote.onclick = locate;
+        quote.onkeydown = e => {
+          if (e.key !== "Enter" && e.key !== " ") return;
+          e.preventDefault();
+          locate();
+        };
+      }
+      body.append(quote);
+    }
+    const actions = node("div", "actions");
+    if (canLocate) actions.append(button("locate", locateLabel, locate));
+    if (actions.childElementCount || active?.id) body.append(actions);
     if (!owner) {
       body.append(node("p", "", tr("登录后可以提问，随时回来看批注。", "Sign in to ask questions and revisit your highlights.")),
         button("login", tr("登录", "Sign in"), () => {
@@ -497,10 +561,7 @@
     } else if (loadFailed) {
       body.append(node("p", "", failure), button("row", tr("重试", "Retry"), () => load(owner)));
     } else if (active) {
-      const actions = node("div", "actions");
-      if (highlights.has(active.id)) actions.append(button("locate", tr("定位原文 ↗", "Locate ↗"), locate));
       if (active.id && !busy) actions.append(button("delete", tr("删除", "Delete"), remove));
-      body.append(actions);
       for (const m of active.messages) {
         if (m.role === "user") body.append(node("strong", "", m.content));
         else answer(m.content, m.model);
