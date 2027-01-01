@@ -1031,7 +1031,7 @@ if (document.documentElement.lang === "en") {
     if (dp && !dp.hidden) return true;
     return [].some.call(document.querySelectorAll(".archive-pop, .arch-pop, [data-archive-pop]"), vis);
   }
-  function isDeepPage() { return /\/papers\/[^/]+\/$/.test(location.pathname) && !!document.querySelector(".rhead a.k-home"); }
+  function isDeepPage() { return /\/papers\/[^/]+\/$/.test(location.pathname) && !!document.querySelector("article.deep-read-article"); }
   function tabs() { return [].filter.call(document.querySelectorAll(".track-tabs .track-tab"), vis); }
   function cards() {
     var seen = [], out = [];
@@ -1102,7 +1102,7 @@ if (document.documentElement.lang === "en") {
       go(KB.order);
     }).catch(function () { /* offline */ });
   }
-  // "back to the list": the last list page this tab visited (deep→deep hops via ←/→ don't count), else the deep-readings index (kicker 深度解读 link)
+  // "back to the list": the last list page this tab visited (deep→deep hops via ←/→ don't count), else the deep-readings index
   var LISTKEY = "pd-kb-list";
   function rememberList() { if (!isDeepPage()) try { sessionStorage.setItem(LISTKEY, location.href); } catch (e) {} }
   rememberList();
@@ -1110,9 +1110,10 @@ if (document.documentElement.lang === "en") {
   function deepBack() {
     var ref = document.referrer, last = null;
     try { last = sessionStorage.getItem(LISTKEY); } catch (e) {}
+    if (last && (last.indexOf(location.origin + "/en/") === 0) !== EN) last = null;
     if (ref && ref.indexOf(location.origin) === 0 && ref === last && history.length > 1) { history.back(); return; }
     if (last && last.indexOf(location.origin) === 0) { location.href = last; return; }
-    var b = document.querySelector(".rhead a.k-home"); if (b) location.href = b.href;
+    location.href = EN ? "/en/deep-readings/" : "/deep-readings/";
   }
   var toastT = null;
   function kbToast(msg) {
