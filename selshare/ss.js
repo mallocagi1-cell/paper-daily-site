@@ -15,7 +15,7 @@ var T=ZH?{copy:'复制引用',x:'分享到 X',wx:'微信',sys:'系统分享',car
 var MIN=ZH?10:15,MINW=4,MAX=ZH?140:280,SETTLE=550,CAP=3500;
 
 function wait(){return touch()?Math.min(SETTLE*Math.pow(2,ign),CAP):200}
-var SKIP='pre,code,.katex-mathml,table,figure,figcaption,.toc-m,.r-narrow,.pd-rx,.pd-shB,.pd-shC,.rmeta,.pd-ss,.pd-ss-m,#discussion,button,svg,img,script,style';
+var SKIP='.fig-controls,pre,code,.katex-mathml,table,figure,figcaption,.toc-m,.r-narrow,.pd-rx,.pd-shB,.pd-shC,.rmeta,.pd-ss,.pd-ss-m,#discussion,button,svg,img,script,style';
 var BLK='p,li,blockquote,h2,h3,h4,dd,dt';
 var IC={
  q:'<svg class="pd-ss-ic" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M9.6 6C6.5 7.3 4.5 9.9 4.5 13.4V18h6v-6H7.4c.1-2 1.3-3.6 3.2-4.4L9.6 6Zm9 0c-3.1 1.3-5.1 3.9-5.1 7.4V18h6v-6h-3.1c.1-2 1.3-3.6 3.2-4.4L18.6 6Z"/></svg>',
@@ -205,7 +205,7 @@ function resolveAnchor(a){var m=/^(\d+)\.(\d+)\.(\d+)\.([0-9a-z]+)/.exec(a);if(!
   if(need<=0||!started)break;var bs=blocks(),k=bs.indexOf(blk);blk=bs[k+1];if(!blk)break;w=walker(blk)}
  if(!need&&sum(got)===m[4])return r}
 function land(){if(location.hash.slice(0,2)!=='#q')return;
- var r=resolveAnchor(location.hash.slice(2));if(!r)return;var got=nws(rangeText(r));
+ var r=resolveAnchor(location.hash.slice(2));if(!r)return;r.startContainer.dispatchEvent(new Event('pd-slide-reveal',{bubbles:true}));var got=nws(rangeText(r));
  if(window.CSS&&CSS.highlights&&window.Highlight)CSS.highlights.set('pd-ss-land',new Highlight(r));
  doc.documentElement.classList.add('pd-ss-landed');
  var c=mk('<div class="pd-ss-chip" role="status">'+IC.q+'<span>'+esc(T.land)+'</span><button type="button">'+esc(T.clear)+' \u00d7</button></div>');doc.body.appendChild(c);

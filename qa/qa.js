@@ -148,8 +148,48 @@
   form.append(controls, input, send);
   drawer.append(grip, header, tabs, body, form, footer);
   drawer.inert = true;
-  document.body.append(drawer);
+  const splitter = node("div", "splitter");
+  document.body.append(drawer, splitter);
 
+  // Keep the preferred width across viewport changes. CSS clamps both sides together.
+  const widthKey = "pd-qa-width";
+  let resize;
+  function preferWidth(px) {
+    document.body.style.setProperty("--qa-custom", px + "px");
+  }
+  try {
+    const saved = Number(localStorage.getItem(widthKey));
+    if (Number.isFinite(saved) && saved >= 320) preferWidth(saved);
+  } catch { /* Storage can be unavailable in private browsing. */ }
+  splitter.onpointerdown = e => {
+    if (mobile.matches || drawer.inert || !e.isPrimary || e.button !== 0 || resize) return;
+    e.preventDefault();
+    splitter.setPointerCapture(e.pointerId);
+    resize = { id: e.pointerId, x: e.clientX, width: drawer.getBoundingClientRect().width };
+    document.body.classList.add("pd-qa-resizing");
+  };
+  splitter.onpointermove = e => {
+    if (resize?.id !== e.pointerId || e.clientX === resize.x && !resize.moved) return;
+    resize.moved = true;
+    preferWidth(resize.width + resize.x - e.clientX);
+    if (isWide()) setWide(false);
+  };
+  function finishResize() {
+    if (!resize) return;
+    const { id, moved } = resize;
+    resize = null;
+    if (splitter.hasPointerCapture(id)) splitter.releasePointerCapture(id);
+    if (moved && !mobile.matches) {
+      const width = Math.round(drawer.getBoundingClientRect().width);
+      preferWidth(width);
+      try { localStorage.setItem(widthKey, String(width)); } catch { /* Session only. */ }
+    }
+    document.body.classList.remove("pd-qa-resizing");
+  }
+  splitter.onpointerup = splitter.onpointercancel = splitter.onlostpointercapture = finishResize;
+  window.addEventListener("blur", finishResize);
+
+  const tools = article.matches(".deep-read-article") && document.querySelector(".reader-tools");
   const aside = article.parentElement.querySelector("aside.aside");
   function placeEntry() {
     let target = article.parentElement;
@@ -162,9 +202,12 @@
     }
     if (entry.parentElement !== target) target.append(entry);
   }
-  placeEntry();
-  window.addEventListener("resize", placeEntry);
-  if (aside) new ResizeObserver(placeEntry).observe(aside);
+  if (tools) tools.prepend(entry);
+  else {
+    placeEntry();
+    window.addEventListener("resize", placeEntry);
+    if (aside) new ResizeObserver(placeEntry).observe(aside);
+  }
 
   // iOS moves the visual viewport independently of the layout viewport.
   const viewport = window.visualViewport;
@@ -218,6 +261,7 @@
     if (!mobile.matches) (form.hidden ? closeBtn : input).focus({ preventScroll: true });
   }
   function close() {
+    finishResize();
     stopDrag();
     drawer.inert = true;
     setWide(false);
@@ -325,7 +369,9 @@
   const observer = new ResizeObserver(positionPills);
   observer.observe(document.body);
   observer.observe(article);
+  article.addEventListener('pd-slide-change', positionPills);
   mobile.addEventListener("change", () => {
+    finishResize();
     stopDrag();
     fitKeyboard();
     setWide(isWide());
@@ -378,6 +424,7 @@
     }
     const target = mark || range?.startContainer.parentElement;
     if (!target || !article.contains(target) || range?.collapsed) return;
+    target.dispatchEvent(new Event('pd-slide-reveal', {bubbles:true}));
     cancelFlash?.();
     for (let p = target.closest("details"); p; p = p.parentElement.closest("details")) p.open = true;
     if (mobile.matches) close();
@@ -431,17 +478,79 @@
     }).catch(() => { el.textContent = token; });
     return el;
   }
-  function inline(root, text, literals) {
-    const tokens = /(\x00\d+\x00|\*\*[^*]+\*\*|原文依据|工程视角|Paper basis|Engineering view)/g;
+  function safeLink(href) {
+    // Browsers normalize backslashes and strip some control characters before navigation.
+    if (/[\s\x00-\x1f\x7f\\]/.test(href) || !/^(?:https?:\/\/[^/]|\/(?!\/))/i.test(href)) return false;
+    try {
+      const url = new URL(href, location.href);
+      return href.startsWith("/") ? url.origin === location.origin : /^https?:$/.test(url.protocol);
+    } catch { return false; }
+  }
+  function inline(root, text, literals, inTable = false) {
+    const tokens = /(\x00\d+\x00|\[[^\[\]\n]+\]\((?:[^()\n]|\([^()\n]*\))+\)|\*\*[^*]+\*\*|原文依据|工程视角|Paper basis|Engineering view)/g;
     for (const [i, token] of text.split(tokens).entries()) {
       if (!(i % 2)) root.append(token);
-      else if (token.startsWith("\x00")) root.append(literal(literals[Number(token.slice(1,-1))]));
-      else if (token.startsWith("*")) {
+      else if (token.startsWith("\x00")) {
+        const value = literals[Number(token.slice(1,-1))];
+        root.append(literal(inTable && value.startsWith("`") ? value.replace(/\\\|/g, "|") : value));
+      } else if (token.startsWith("[")) {
+        const end = token.indexOf("](");
+        const href = token.slice(end + 2, -1);
+        if (!safeLink(href)) {
+          root.append(token.replace(/\x00(\d+)\x00/g, (_, i) => literals[i]));
+          continue;
+        }
+        const link = node("a");
+        link.href = href;
+        link.target = "_blank";
+        link.rel = "noopener noreferrer";
+        inline(link, token.slice(1, end), literals, inTable);
+        root.append(link);
+      } else if (token.startsWith("*")) {
         const bold = node("strong");
-        inline(bold, token.slice(2,-2), literals);
+        inline(bold, token.slice(2,-2), literals, inTable);
         root.append(bold);
       } else root.append(node("span", /^(原|P)/.test(token) ? "basis" : "view", token));
     }
+  }
+  function tableCells(line) {
+    const cells = [];
+    let cell = "", escaped = false;
+    for (const ch of line.trim()) {
+      if (ch !== "|") cell += ch;
+      else if (escaped) cell = cell.slice(0, -1) + "|";
+      else { cells.push(cell.trim()); cell = ""; }
+      escaped = ch === "\\" && !escaped;
+    }
+    if (cell) cells.push(cell.trim());
+    if (cells[0] === "") cells.shift();
+    return cells;
+  }
+  function tableAt(parent, lines, start, literals) {
+    const rules = tableCells(lines[start + 1]);
+    if (!rules.length || !rules.every(rule => /^:?-+:?$/.test(rule))) return start;
+    const headings = tableCells(lines[start]);
+    if (headings.length !== rules.length) return start;
+    const wrap = node("div", "tbl-wrap"), table = node("table");
+    const head = node("thead"), body = node("tbody");
+    function row(section, cells) {
+      const tr = node("tr");
+      rules.forEach((rule, i) => {
+        const cell = node(section === head ? "th" : "td");
+        if (section === head) cell.scope = "col";
+        if (rule.endsWith(":")) cell.style.textAlign = rule.startsWith(":") ? "center" : "right";
+        inline(cell, cells[i] || "", literals, true);
+        tr.append(cell);
+      });
+      section.append(tr);
+    }
+    row(head, headings);
+    let end = start + 1;
+    while (lines[end + 1]?.includes("|")) row(body, tableCells(lines[++end]));
+    table.append(head, body);
+    wrap.append(table);
+    parent.append(wrap);
+    return end;
   }
   function markdown(root, text) {
     // Hide code and TeX before splitting lines or interpreting Markdown punctuation.
@@ -450,13 +559,19 @@
       /`{3}[\s\S]*?(?:`{3}|$)|`{2}[^\n]+?`{2}|`[^`\n]+`|\$\$[\s\S]+?\$\$|\$[^$\n]+?\$|\\\([\s\S]+?\\\)|\\\[[\s\S]+?\\\]/g,
       token => "\x00" + (literals.push(token) - 1) + "\x00");
     const fragment = document.createDocumentFragment();
-    for (const line of protectedText.split("\n")) {
+    const lines = protectedText.split("\n");
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i];
       if (!line.trim()) continue;
       const content = line.trimStart();
       const indent = line.slice(0, line.length - content.length).replace(/\t/g, "    ").length;
       const marker = /^(?:[-*+]|(\d{1,9})[.)])\s+/.exec(content);
       while (stack.length && (indent < stack.at(-1).indent || (!marker && indent === stack.at(-1).indent))) stack.pop();
       let level = stack.at(-1);
+      if (!marker && line.includes("|") && lines[i + 1]?.includes("|")) {
+        const end = tableAt(level?.item || fragment, lines, i, literals);
+        if (end > i) { i = end; continue; }
+      }
       if (marker) {
         const tag = marker[1] ? "ol" : "ul";
         if (level?.indent === indent && level.tag !== tag) {

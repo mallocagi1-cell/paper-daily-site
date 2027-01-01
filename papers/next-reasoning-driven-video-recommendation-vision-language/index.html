@@ -113,14 +113,14 @@ if (d.readyState === 'loading') d.addEventListener('DOMContentLoaded', init); el
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Noto+Serif+Display:wght@600;700&family=Noto+Serif+SC:wght@400;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="../../css/pages.css?v=912b52d098" />
+  <link rel="stylesheet" href="../../css/pages.css?v=0e59d34c39" />
 <link rel="alternate" type="application/rss+xml" title="Paper Daily · 全部方向" href="https://paper-daily.com/feed.xml" />
-<script src="../../js/analytics.js?v=912b52d098" defer></script>
-<link rel="stylesheet" href="../../css/accounts.css?v=912b52d098">
-<script src="../../js/accounts.js?v=912b52d098" defer></script>
+<script src="../../js/analytics.js?v=0e59d34c39" defer></script>
+<link rel="stylesheet" href="../../css/accounts.css?v=0e59d34c39">
+<script src="../../js/accounts.js?v=0e59d34c39" defer></script>
 <link rel="icon" href="/favicon.ico?v=48c7b79b" sizes="16x16 32x32 48x48" /><link rel="icon" href="/favicon.svg?v=48c7b79b" type="image/svg+xml" /><link rel="icon" href="/favicon-48.png?v=48c7b79b" type="image/png" sizes="48x48" /><link rel="icon" href="/favicon-32.png?v=48c7b79b" type="image/png" sizes="32x32" /><link rel="apple-touch-icon" href="/apple-touch-icon.png?v=48c7b79b" sizes="180x180" /><link rel="manifest" href="/site.webmanifest?v=48c7b79b" />
 <link rel="stylesheet" href="../../selshare/ss.css?v=b50115e877">
-<link rel="stylesheet" href="../../qa/qa.css?v=ae58ec506b">
+<link rel="stylesheet" href="../../qa/qa.css?v=b103264212">
 <link rel="stylesheet" href="../../share/share.css?v=2b55eaaec7">
 <link rel="stylesheet" href="../../rx/rx.css?v=ff11bf0bcb">
 </head>
@@ -199,9 +199,10 @@ if (d.readyState === 'loading') d.addEventListener('DOMContentLoaded', init); el
     <button type="button" class="toc-open" aria-label="目录" title="目录" aria-haspopup="dialog" aria-controls="toc-sheet" hidden>
       <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" stroke="currentColor" stroke-width="1.5" stroke-linecap="round">
         <path d="M1 3h1m3 0h10M1 8h1m3 0h10M1 13h1m3 0h8"/>
-      </svg><span>目录</span></button>
+      </svg></button>
     <dialog id="toc-sheet" aria-label="目录">
       <header>
+        <strong>目录</strong>
         <button type="button" aria-label="关闭">×</button>
       </header>
       <nav aria-label="目录"></nav>
@@ -644,33 +645,329 @@ if (d.readyState === 'loading') d.addEventListener('DOMContentLoaded', init); el
   if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',label);else label();
 })();
 </script>
-<script>
-(function(){
-  var links=[].slice.call(document.querySelectorAll('#toc a[href^="#s"]'));
-  var heads=links.map(function(a){return document.getElementById(a.getAttribute('href').slice(1));}).filter(Boolean);
-  var art=document.getElementById('article'), bar=document.getElementById('read-prog');
-  function onScroll(){
-    var y=window.scrollY, cur=-1;
-    for(var i=0;i<heads.length;i++){ if(heads[i].getBoundingClientRect().top<120) cur=i; }
-    links.forEach(function(a,i){a.classList.toggle('on',i===Math.max(cur,0)&&heads.length>0);});
-    if(art&&bar){
-      var top=art.getBoundingClientRect().top+y, h=art.offsetHeight-window.innerHeight;
-      var p=h>0?Math.min(1,Math.max(0,(y-top+window.innerHeight*0.15)/h)):1;
-      bar.style.width=(p*100).toFixed(1)+'%';
+<script>// Inline before the shared TOC scroll spy. Move the existing nodes, including rendered math.
+(() => {
+  const article = document.querySelector('article.deep-read-article');
+  if (!article) return;
+  const en = document.documentElement.lang.startsWith('en');
+  const toc = document.querySelector('#toc .toc-links');
+  const boundary = 'h2,figure,.pd-rx,.pd-shB,.pd-shC,.pd-rel,#discussion,.pd-cm';
+  const reduced = matchMedia('(prefers-reduced-motion:reduce)');
+
+  function group(figure) {
+    let first = figure.nextElementSibling;
+    // Allow a short introduction, never a third paragraph or an intervening block.
+    for (let n = 0; n < 2 && first?.matches('p'); n++) {
+      if (first.textContent.trim().length > (en ? 240 : 100) ||
+          first.querySelector('img,video,.katex-display')) return;
+      first = first.nextElementSibling;
     }
+    if (!first?.matches('h3')) return;
+    const heads = [];
+    let end = first;
+    while (end && !end.matches(boundary)) {
+      if (end.matches('h3')) heads.push(end);
+      end = end.nextElementSibling;
+    }
+    if (heads.length >= 2) return { heads, end };
   }
-  window.addEventListener('scroll',onScroll,{passive:true}); window.addEventListener('resize',onScroll); onScroll();
+
+  function make(parent, tag, cls, text) {
+    const node = document.createElement(tag);
+    node.className = cls;
+    if (text) node.textContent = text;
+    parent.append(node);
+    return node;
+  }
+
+  function button(parent, label, text) {
+    const node = make(parent, 'button', '', text);
+    node.type = 'button';
+    node.title = label;
+    node.setAttribute('aria-label', label);
+    return node;
+  }
+
+  function enhance(figure, { heads, end }, number) {
+    const deck = document.createElement('div');
+    deck.className = 'fig-deck';
+    const name = en ? 'Figure walkthrough' : '\u56fe\u6587\u5bf9\u7167';
+    deck.setAttribute('role', 'group');
+    deck.tabIndex = 0;
+    deck.setAttribute('aria-label', name);
+    figure.before(deck);
+    while (deck.nextSibling !== heads[0]) deck.append(deck.nextSibling);
+
+    // Subtract everything except the image, so changing its height leaves the budget stable.
+    const image = figure.querySelector('img');
+    function measure() {
+      if (image && !deck.classList.contains('fig-all')) {
+        const rest = deck.getBoundingClientRect().height - image.getBoundingClientRect().height;
+        deck.style.setProperty('--fig-rest', Math.ceil(rest) + 'px');
+      }
+      // Avoid pinning a large image or caption over the active text.
+      deck.classList.toggle('fig-tall', figure.offsetHeight > innerHeight * .48);
+    }
+    const observer = new ResizeObserver(measure);
+    observer.observe(deck);
+    observer.observe(figure);
+    window.addEventListener('resize', measure);
+
+    const controls = make(deck, 'div', 'fig-controls');
+    const tabs = make(controls, 'div', 'fig-tabs');
+    const pager = make(controls, 'div', 'fig-pager');
+    const prev = button(pager, en ? 'Previous slide' : '\u4e0a\u4e00\u9875', '‹');
+    const count = make(pager, 'output', '');
+    const next = button(pager, en ? 'Next slide' : '\u4e0b\u4e00\u9875', '›');
+    const toggle = make(controls, 'button', 'fig-mode');
+    toggle.type = 'button';
+    const track = make(deck, 'div', 'fig-track');
+    track.id = 'fig-track-' + number;
+    toggle.setAttribute('aria-controls', track.id);
+    const panels = heads.map((head, i) => {
+      if (!head.id) head.id = 'slide-' + number + '-' + (i + 1);
+      const title = head.textContent.trim();
+      const prefix = title.match(/^(?:\u5206\u5757|panel|part|block)\s*[(（][a-z0-9]+[)）]/i);
+      const short = prefix ? prefix[0] : title.split(/[:：—]/)[0].trim() || title;
+      const tab = button(tabs, title, short);
+      tab.onclick = () => select(i);
+      const panel = make(track, 'div', 'fig-slide');
+      panel.id = track.id + '-' + (i + 1);
+      tab.setAttribute('aria-controls', panel.id);
+      const stop = heads[i + 1] || end;
+      while (deck.nextSibling !== stop) panel.append(deck.nextSibling);
+
+      // Most articles only list h2 headings. Insert the new sublinks in document order.
+      if (toc && !Array.from(toc.children).some(a => a.hash === '#' + head.id)) {
+        const after = Array.from(toc.children).find(a => {
+          const dest = document.getElementById(a.hash.slice(1));
+          return dest && (head.compareDocumentPosition(dest) & Node.DOCUMENT_POSITION_FOLLOWING);
+        });
+        const link = make(toc, 'a', 'fig-link');
+        link.href = '#' + head.id;
+        make(link, 'span', '', title);
+        if (after) after.before(link);
+      }
+      return panel;
+    });
+
+    let current = 0;
+    function render() {
+      const all = deck.classList.contains('fig-all');
+      toggle.textContent = all ? (en ? 'Slides' : '\u5e7b\u706f\u7247') : (en ? 'Expand all' : '\u5c55\u5f00\u5168\u90e8');
+      toggle.setAttribute('aria-expanded', String(all));
+      tabs.hidden = pager.hidden = all;
+      panels.forEach((panel, i) => {
+        panel.hidden = !all && i !== current;
+        tabs.children[i].setAttribute('aria-pressed', String(i === current));
+      });
+      const focused = document.activeElement;
+      prev.disabled = current === 0;
+      next.disabled = current === panels.length - 1;
+      if ((focused === prev || focused === next) && focused.disabled) {
+        tabs.children[current].focus({preventScroll:true});
+      }
+      count.textContent = (current + 1) + ' / ' + panels.length;
+      measure();
+      deck.dispatchEvent(new Event('pd-slide-change', {bubbles:true}));
+      const active = tabs.children[current];
+      if (!all && tabs.scrollWidth > tabs.clientWidth) {
+        tabs.scrollLeft = active.offsetLeft + (active.offsetWidth - tabs.clientWidth) / 2;
+      }
+    }
+
+    function select(index, animate = true) {
+      if (index < 0 || index >= panels.length || deck.classList.contains('fig-all')) return;
+      const previousHeight = figure.offsetHeight;
+      const direction = Math.sign(index - current);
+      current = index;
+      render();
+      if (!direction || !animate) return;
+      const top = controls.getBoundingClientRect().top;
+      // Keep the image in view when a taller card gives way to a larger image.
+      const resized = previousHeight !== figure.offsetHeight && deck.offsetHeight <= innerHeight;
+      if (resized || top < 0 || top < figure.getBoundingClientRect().bottom) {
+        deck.scrollIntoView({block:'start'});
+      }
+      if (!reduced.matches) panels[index].animate([
+        { transform: 'translateX(' + direction * 28 + 'px)', opacity: .4 },
+        { transform: 'translateX(0)', opacity: 1 }
+      ], { duration: 200, easing: 'ease-out' });
+    }
+
+    toggle.onclick = () => { deck.classList.toggle('fig-all'); render(); };
+    prev.onclick = () => select(current - 1);
+    next.onclick = () => select(current + 1);
+    deck.addEventListener('keydown', e => {
+      if (e.altKey || e.metaKey || e.ctrlKey || deck.classList.contains('fig-all') ||
+          e.target.closest('input,textarea,select,[contenteditable]')) return;
+      if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+      e.preventDefault();
+      select(current + (e.key === 'ArrowRight' ? 1 : -1));
+      tabs.children[current].focus({preventScroll:true});
+    });
+    // TOC, quoted passages and saved Q&A anchors must reveal their target before measurement.
+    deck.addEventListener('pd-slide-reveal', e => {
+      const index = panels.findIndex(panel => panel.contains(e.target));
+      if (index < 0) return;
+      if (deck.classList.contains('fig-all')) current = index;
+      else select(index, false);
+    });
+    gestures(deck, currentDelta => select(current + currentDelta));
+    render();
+  }
+
+  function gestures(deck, step) {
+    // Leave text selection, pinch zoom, horizontal tables and equations to the browser.
+    const ignore = 'a,input,textarea,select,.tbl,table,pre,.katex-display,[contenteditable]';
+    let start, lastWheel = 0, distance = 0;
+    deck.addEventListener('pointerdown', e => {
+      start = null;
+      if (!e.isPrimary || e.button || deck.classList.contains('fig-all') || e.target.closest(ignore)) return;
+      const tabs = e.target.closest('.fig-tabs');
+      if (tabs && tabs.scrollWidth > tabs.clientWidth) return;
+      start = { x:e.clientX, y:e.clientY, id:e.pointerId };
+    });
+    deck.addEventListener('pointercancel', () => { start = null; });
+    deck.addEventListener('pointerup', e => {
+      const from = start;
+      start = null;
+      if (!from || from.id !== e.pointerId || !getSelection().isCollapsed) return;
+      const dx = e.clientX - from.x;
+      if (Math.abs(dx) < 42 || Math.abs(dx) < Math.abs(e.clientY - from.y) * 1.5) return;
+      step(dx < 0 ? 1 : -1);
+      // Suppress only the click synthesized by this drag, not the next intentional click.
+      const stop = click => {
+        if (click.detail) { click.preventDefault(); click.stopPropagation(); }
+      };
+      deck.addEventListener('click', stop, {capture:true, once:true});
+      setTimeout(() => deck.removeEventListener('click', stop, true), 0);
+    });
+    deck.addEventListener('wheel', e => {
+      if (deck.classList.contains('fig-all') || e.ctrlKey || e.target.closest(ignore + ',.fig-tabs')) return;
+      const dx = e.shiftKey && !e.deltaX ? e.deltaY : e.deltaX;
+      if (!dx || (!e.shiftKey && Math.abs(dx) <= Math.abs(e.deltaY))) return;
+      e.preventDefault();
+      if (e.timeStamp - lastWheel > 180) distance = 0;
+      lastWheel = e.timeStamp;
+      if (distance === null) return;
+      distance += dx * (e.deltaMode ? 16 : 1);
+      if (Math.abs(distance) >= 36) {
+        step(Math.sign(distance));
+        distance = null;
+      }
+    }, {passive:false});
+  }
+
+  article.querySelectorAll(':scope > figure').forEach((figure, i) => {
+    const match = group(figure);
+    if (match) enhance(figure, match, i + 1);
+  });
+  if (!article.querySelector('.fig-deck')) return;
+  function revealHash() {
+    const target = document.getElementById(location.hash.slice(1));
+    if (!target?.closest('.fig-slide')) return;
+    target.dispatchEvent(new Event('pd-slide-reveal', {bubbles:true}));
+    (target.closest('.fig-deck:not(.fig-all)') || target).scrollIntoView();
+  }
+  window.addEventListener('hashchange', revealHash);
+  revealHash();
 })();
+</script><script>
 (function(){
   if(!document.querySelector('article.deep-read-article')) return;
   const phone = matchMedia('(max-width:720px)');
   const body = document.body;
   const sheet = document.getElementById('toc-sheet');
-  const search = document.querySelector('.navwrap .hm #nav-search');
-  if(sheet && sheet.showModal && search){
+  const en = document.documentElement.lang.startsWith('en');
+  const meta = document.querySelector('.rmeta');
+  const corner = document.createElement('div');
+  const tools = document.createElement('div');
+  const actions = document.createElement('div');
+  corner.className = 'reader-corner';
+  tools.className = 'reader-tools';
+  actions.className = 'reader-actions';
+  body.prepend(corner);
+  meta.after(actions,tools);
+  const progress = document.querySelector('.read-prog');
+  if(progress) body.prepend(progress);
+
+  function icon(path){
+    const svg = document.createElementNS('http://www.w3.org/2000/svg','svg');
+    svg.setAttribute('viewBox','0 0 24 24');
+    svg.setAttribute('aria-hidden','true');
+    svg.classList.add('reader-icon');
+    const line = document.createElementNS(svg.namespaceURI,'path');
+    line.setAttribute('d',path);
+    svg.append(line);
+    return svg;
+  }
+  function button(parent, label, path){
+    const el = document.createElement('button');
+    el.type = 'button';
+    el.title = label;
+    el.setAttribute('aria-label',label);
+    el.append(icon(path));
+    parent.append(el);
+    return el;
+  }
+  const back = button(corner, en ? 'Back' : '\u8fd4\u56de', 'M5 5l14 14M19 5L5 19');
+  back.onclick = () => {
+    // The Navigation API omits cross-origin entries. Never skip a gap in history.
+    const nav = window.navigation;
+    const prev = nav && nav.entries().find(e => e.index === nav.currentEntry?.index - 1);
+    const url = nav ? prev?.url : document.referrer;
+    if(history.length > 1 && url && new URL(url).origin === location.origin) history.back();
+    else location.assign(en ? '/en/deep-readings/' : '/deep-readings/');
+  };
+  const save = meta.querySelector('.pd-save[data-pd-bookmark]');
+  if(save){
+    save.append(icon('M6 4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v17l-6-4-6 4Z'));
+    corner.append(save);
+  }
+
+  function jump(parent, target, label, path, counter){
+    if(!target) return;
+    const el = button(parent,label,path);
+    el.setAttribute('aria-controls',target.id);
+    el.onclick = () => {
+      target.tabIndex = -1;
+      target.focus({preventScroll:true});
+      target.scrollIntoView({behavior:matchMedia('(prefers-reduced-motion:reduce)').matches ? 'instant' : 'smooth'});
+    };
+    const source = target.querySelector(counter);
+    const count = document.createElement('small');
+    if(parent === actions) el.append(label);
+    el.append(count);
+    function update(){
+      count.textContent = source.textContent.match(/[0-9]+/)?.[0] || '';
+      el.setAttribute('aria-label', (label + ' ' + count.textContent).trim());
+    }
+    if(source){
+      new MutationObserver(update).observe(source,{subtree:true,childList:true,characterData:true});
+      update();
+    }
+  }
+  jump(actions, document.getElementById('pd-rx'), en ? 'React' : '\u4e92\u52a8',
+    'M12 21 3.8 13C-2 6.5 6 0 12 6.5 18 0 26 6.5 20.2 13Z', '.pd-rx-tot');
+  const share = meta.querySelector('.pd-sh-cell');
+  if(share) actions.append(share);
+  for(const link of document.querySelectorAll('.r-narrow .r-links > a.btn')){
+    link.title = link.textContent.trim();
+    link.textContent = link.matches('.code') ? (en ? 'Code' : '\u4ee3\u7801') :
+      /(^|\.)arxiv\.org$/i.test(link.hostname) ? 'arXiv' : (en ? 'Original' : '\u539f\u6587');
+    link.append(icon('M6 18 18 6M7 6h11v11'));
+    actions.append(link);
+  }
+  const lang = document.querySelector('.site-foot .lang-sw');
+  if(lang) actions.append(lang);
+  jump(tools, document.getElementById('discussion'), en ? 'Comments' : '\u8bc4\u8bba',
+    'M21 11.5a9 8.5 0 0 1-12 8L4 21l1-5A9 8.5 0 1 1 21 11.5Z', '.pd-cm-n');
+
+  if(sheet && sheet.showModal){
     const trigger = document.querySelector('.toc-open');
     const list = sheet.querySelector('nav');
-    search.before(trigger);
+    tools.prepend(trigger);
     trigger.hidden = false;
     function openContents(){
       // Copy the sidebar's current scroll-spy state only when needed.
@@ -695,7 +992,7 @@ if (d.readyState === 'loading') d.addEventListener('DOMContentLoaded', init); el
       if(touch.clientX <= 24) return;
       if(!sheet.open){
         const article = event.target.closest('article.deep-read-article');
-        if(!article || blocked || event.target.closest('input,textarea,select,[contenteditable],.pd-rel,.pd-cm')) return;
+        if(!article || blocked || event.target.closest('.fig-deck:not(.fig-all),input,textarea,select,[contenteditable],.pd-rel,.pd-cm')) return;
         // Check before .tbl, pre or a formula can scroll back to its left edge.
         for(let el = event.target; el !== article; el = el.parentElement){
           if(el.scrollLeft > 0 && el.scrollWidth > el.clientWidth) return;
@@ -746,7 +1043,9 @@ if (d.readyState === 'loading') d.addEventListener('DOMContentLoaded', init); el
       if(!link) return;
       event.preventDefault();
       sheet.close();
-      const target = document.getElementById(link.hash.slice(1));
+      const heading = document.getElementById(link.hash.slice(1));
+      heading.dispatchEvent(new Event('pd-slide-reveal', {bubbles:true}));
+      const target = heading.closest('.fig-deck:not(.fig-all)') || heading;
       const reduced = matchMedia('(prefers-reduced-motion:reduce)').matches;
       // Lazy figures above the heading can change height during a long jump.
       // Correct only if we reached the original destination without interruption.
@@ -755,7 +1054,7 @@ if (d.readyState === 'loading') d.addEventListener('DOMContentLoaded', init); el
         const destination = scrollY + target.getBoundingClientRect().top - margin;
         if(Math.abs(scrollY - destination) > 1){
           document.addEventListener('scrollend', () => {
-            if(phone.matches && Math.abs(scrollY - destination) < 1 &&
+            if(Math.abs(scrollY - destination) < 1 &&
                Math.abs(target.getBoundingClientRect().top - margin) > 1){
               target.scrollIntoView({behavior:'smooth'});
             }
@@ -813,6 +1112,31 @@ if (d.readyState === 'loading') d.addEventListener('DOMContentLoaded', init); el
   phone.addEventListener('change', configure);
   configure();
 })();
+(function(){
+  var links=[].slice.call(document.querySelectorAll('#toc a[href^="#s"]'));
+  var heads=links.map(function(a){return document.getElementById(a.getAttribute('href').slice(1));}).filter(Boolean);
+  var art=document.getElementById('article'), bar=document.getElementById('read-prog');
+  function onScroll(){
+    var y=window.scrollY, cur=-1;
+    for(var i=0;i<heads.length;i++){
+      const head = heads[i];
+      if(!head.getClientRects().length) continue;
+      const anchor = head.closest('.fig-deck:not(.fig-all)') || head;
+      if(anchor.getBoundingClientRect().top<120) cur=i;
+    }
+    links.forEach(function(a,i){a.classList.toggle('on',i===Math.max(cur,0)&&heads.length>0);});
+    if(art&&bar){
+      var top=art.getBoundingClientRect().top+y, h=art.offsetHeight-window.innerHeight;
+      var p=h>0?Math.min(1,Math.max(0,(y-top+window.innerHeight*0.15)/h)):1;
+      bar.style.width=(p*100).toFixed(1)+'%';
+    }
+  }
+  if(art){
+    new ResizeObserver(onScroll).observe(art);
+    art.addEventListener('pd-slide-change', onScroll);
+  }
+  window.addEventListener('scroll',onScroll,{passive:true}); window.addEventListener('resize',onScroll); onScroll();
+})();
 </script><script>/* CONCEPT_TIP_BEGIN — concept term popover (Felix 2026-11-03, owner t676u). Markup from deep_readings._inline:
    <span class="ct" role="button" tabindex="0" aria-expanded="false" data-tip="…">词</span>. The explanation lives only
    in data-tip, so selection / SELSHARE / Hoot anchors never see it. One floating popover is appended to <body>
@@ -856,12 +1180,12 @@ if (d.readyState === 'loading') d.addEventListener('DOMContentLoaded', init); el
   window.addEventListener('scroll', close, {passive:true}); window.addEventListener('resize', close);
 })();
 </script>
-<script src="../../js/search.js?v=912b52d098" defer></script>
-<script src="../../selshare/ss.js?v=56210a5a90" data-card="../../selshare/card.js?v=aa8c4921bc" defer></script>
-<script src="../../qa/qa.js?v=0dc9c5ac48" defer></script>
+<script src="../../js/search.js?v=0e59d34c39" defer></script>
+<script src="../../selshare/ss.js?v=8f3198bd73" data-card="../../selshare/card.js?v=aa8c4921bc" defer></script>
+<script src="../../qa/qa.js?v=ab387ae9ff" defer></script>
 <script type="application/json" id="pd-share-data">{"lang":"zh","url":"https://paper-daily.com/papers/next-reasoning-driven-video-recommendation-vision-language/","title":"NEXT: Reasoning-Driven Video Recommendation via a Vision-Language Model","x":"https://x.com/intent/post?text=NEXT%3A%20Reasoning-Driven%20Video%20Recommendation%20via%20a%20Vision-Language%20Model&url=https%3A%2F%2Fpaper-daily.com%2Fpapers%2Fnext-reasoning-driven-video-recommendation-vision-language%2F","file":"paper-daily-next-reasoning-driven-video-recommendation-vision-language.png","p":{"kicker":"深度解读 · PERSONALIZATION","chips":["07-30 Personalization 日报精选"],"title":"NEXT: Reasoning-Driven Video Recommendation via a Vision-Language Model","take":"短视频推荐擅长从共看、点击和语义相似中拟合“用户可能还会看什么”，却不一定理解“看完这个以后逻辑上应该看什么”。","takes":["短视频推荐擅长从共看、点击和语义相似中拟合“用户可能还会看什么”，却不一定理解“看完这个以后逻辑上应该看什么”。"],"take_src":"summary","pts":[["4.0%","证据落地提升 4.0%"],["3.5%","A→B 匹配提升"],["3.3%","高质量逻辑输出相对提升"]],"durl":"paper-daily.com/papers/next-reasoning-driven-video-recommendation-vision-language","issue":"07-30 Personalization 日报精选","venue":"","orgs":["Meta"],"l_take":"核心结论","l_num":"关键数字","scan":"扫码阅读全文","tag":"推荐、搜索、生成式 AI 与系统论文日报","l_fig":"方法框架","l_from":"来自","cap":"图源：原论文 Fig. 1"},"fonts":{"disp":"../../share/f/88e82f96fed102a6.woff2","serif":"../../share/f/d9ebc58e97df5f0b.woff2","sans":"../../share/f/fbd5b0c19033fe6f.woff2","sansb":"../../share/f/f6d5a35aa33ba91c.woff2","fb":"../../share/f/c57bc76efced36fa.woff2"},"js":"../../share/poster.js?v=08788b36d0","qr":{"n":41,"d":"fe1237333fc12624cf506e9ad58d4bb74c4ac825dba2bc59aaec158be6cd07faaaaaaafe00f4f9590096d50768d0249cb0407bf5dfa4a055c91e56d84745eb55d4de538be4589c2a5aebd4e297a36ada9d531f5044959154c3e2d61af9fb109113fd0570aadab42555aa6f2c8b8e56671c58dadb2f9d40ea3be7373b635dc5e032accf63828dce6258ba311c99ab903c652678cc19eaf6d7a336fc8d06804601f2c97ca9a72e84e8ff00566574c47f958fbb2bd05ad41b914ba52a8b8f8dd5a3f52746e9b19c183704b58ef922fee81f84dd0"},"t":{"cell":"分享","head":"分享这篇深度解读","sub":"复制链接、分享到 X 或微信，或生成一张分享图","copy":"复制链接","copied":"链接已复制","copyManual":"复制下面的链接","x":"分享到 X","wx":"微信","sys":"系统分享","poster":"生成分享图","scan":"微信扫码阅读","scan2":"用微信扫一扫，在手机上打开本文","cancel":"取消","close":"关闭","loading":"正在生成分享图…","save":"长按图片保存，或发送给朋友","saveDesk":"点击下载，或右键复制图片","dl":"下载图片","fail":"分享图生成失败，请检查网络后重试","retry":"重试","wxHint":"点右上角 ··· 即可发送给朋友或分享到朋友圈","c_h":"分享 SHARE","c_t":"分享图","c_sub":"标题、结论和二维码","c_go":"生成分享图"},"fig":{"src":"../../share/fig/next-reasoning-driven-video-recommendation-vision-language.webp?v=3f05bafc","w":1336,"h":504},"orgs":[{"n":"Meta","logo":"../../share/logo/meta.png?v=bdb62964"}]}</script>
 <script src="../../share/share.js?v=1647cc9306" defer></script>
 <script src="../../rx/rx.js?v=e8e6f8b52a" defer></script>
-<script src="../../js/lightbox.js?v=912b52d098" defer></script>
+<script src="../../js/lightbox.js?v=0e59d34c39" defer></script>
 </body>
 </html>
