@@ -202,7 +202,7 @@
       // Include the flex gap and the trigger when measuring a short sticky rail.
       const last = aside.lastElementChild === entry ? entry.previousElementSibling : aside.lastElementChild;
       const used = last ? last.offsetTop + last.offsetHeight + parseFloat(getComputedStyle(aside).rowGap) : 0;
-      if (used + 48 <= innerHeight - 32) target = aside;
+      if (used + 48 <= parseFloat(getComputedStyle(aside).maxHeight)) target = aside;
     }
     if (entry.parentElement !== target) target.append(entry);
   }
