@@ -57,6 +57,10 @@
     tools.className = "rail-tools";
     var language = footer.querySelector(".lang-sw"), theme = $("theme-toggle");
     function placeTools() {
+      if (document.querySelector(".reader-actions")) {
+        $("nav-rss").before(theme);
+        return;
+      }
       if (desktop.matches) {
         tools.append(language, theme);
         nav.append(tools);
@@ -67,6 +71,7 @@
     }
     placeTools();
     desktop.addEventListener("change", placeTools);
+    document.addEventListener("pd-reader-change", placeTools);
 
     // Reuse the bottom tabs' line art.
     document.querySelectorAll(".mobile-nav [data-tab]").forEach(function (tab) {
@@ -814,7 +819,7 @@
     if (k === "?") { helpShow(true); done = true; }
     else if (k === "g") { KB.g = Date.now(); done = true; }
     else if (deep && (k === "ArrowLeft" || k === "ArrowRight")) { deepStep(k === "ArrowRight" ? 1 : -1); done = true; }
-    else if (deep && (k === "Escape" || k === "u")) { deepBack(); done = true; }
+    else if (deep && (k === "Escape" || k === "u") && !document.querySelector(".reader-actions,.pd-qa-open,dialog[open]")) { deepBack(); done = true; }
     else if (k === "ArrowLeft" || k === "ArrowRight") done = moveTab(k === "ArrowRight" ? 1 : -1);
     else if (k === "[" || k === "]") done = moveDate(k === "[");
     else if (k === "j" || k === "k") done = focusCard(k === "j" ? 1 : -1);

@@ -189,11 +189,15 @@
   splitter.onpointerup = splitter.onpointercancel = splitter.onlostpointercapture = finishResize;
   window.addEventListener("blur", finishResize);
 
-  const tools = article.matches(".deep-read-article") && document.querySelector(".reader-tools");
   const aside = article.parentElement.querySelector("aside.aside");
   function placeEntry() {
+    const tools = article.matches(".deep-read-article") && document.querySelector(".reader-tools");
+    if (tools) {
+      if (entry.parentElement !== tools) tools.prepend(entry);
+      return;
+    }
     let target = article.parentElement;
-    if (mobile.matches) target = document.body;
+    if (mobile.matches) target = document.querySelector(".reader-launch") || document.body;
     else if (aside && aside.offsetWidth >= 180) {
       // Include the flex gap and the trigger when measuring a short sticky rail.
       const last = aside.lastElementChild === entry ? entry.previousElementSibling : aside.lastElementChild;
@@ -202,12 +206,10 @@
     }
     if (entry.parentElement !== target) target.append(entry);
   }
-  if (tools) tools.prepend(entry);
-  else {
-    placeEntry();
-    window.addEventListener("resize", placeEntry);
-    if (aside) new ResizeObserver(placeEntry).observe(aside);
-  }
+  placeEntry();
+  document.addEventListener("pd-reader-change", placeEntry);
+  window.addEventListener("resize", placeEntry);
+  if (aside) new ResizeObserver(placeEntry).observe(aside);
 
   // iOS moves the visual viewport independently of the layout viewport.
   const viewport = window.visualViewport;
