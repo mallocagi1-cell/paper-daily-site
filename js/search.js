@@ -28,7 +28,10 @@
     var footer = document.querySelector(".site-foot .sf-tools");
     if (!nav || !footer) return;
     // Immersive articles keep the theme toggle in the footer and language in the action row.
-    if (document.querySelector("article.deep-read-article") && document.querySelector(".reader-actions")) return;
+    if (document.querySelector("article.deep-read-article") && document.querySelector(".reader-actions")) {
+      document.addEventListener("pd-reader-change", setupRail, {once:true});
+      return;
+    }
     var root = document.documentElement;
     var toggle = nav.querySelector(".rail-toggle");
     if (!toggle) return;
